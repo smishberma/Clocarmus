@@ -24,10 +24,10 @@ class ClocarmusApplication : Application() {
     internal var onboarding = OnboardingState()
         private set
 
-    internal fun completeOnboarding(state: OnboardingState, skipped: Boolean) {
+    internal fun completeOnboarding(state: OnboardingState, skipped: Boolean, records: List<com.example.clocarmus.library.LibraryRecord>) {
         if (onboarding.completed) return
         onboarding = state
-        if (!skipped && state.folders.isNotEmpty()) playback.initializeAfterOnboarding(state)
+        if (!skipped && state.folders.isNotEmpty()) playback.initializeAfterOnboarding(state, records)
     }
 
     override fun onCreate() {

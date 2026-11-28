@@ -184,3 +184,14 @@ approximately 29.97 fps/60-frame timing are preserved. The shared renderer rotat
 it 90 degrees clockwise at the pane boundary and uses its own 100:1 aspect ratio.
 Its first frame has zero-width shapes, so it becomes visible as playback animates.
 Animated customization remembers either preset independently of the selected type.
+
+
+## Onboarding library scan
+
+`assets/library-scan-onboarding/library-scan-icon.svg` imports as
+`scan_library_scan_icon.xml` with `python3 scripts/import-player-assets.py --group library-scan-onboarding`.
+The progress/result panels reuse the shared collections buttons, bundled Inter,
+and `welcome_loading` Lottie. The animation freezes on settled results.
+Compare the full onboarding canvas with `scripts/compare-main-player.py --screen scan --install`
+and `--screen scan-errors`; debug `welcome_preview=scan-cancelled` also shows cancellation.
+Preview counts are isolated fixtures. Normal onboarding uses repository scan summaries.

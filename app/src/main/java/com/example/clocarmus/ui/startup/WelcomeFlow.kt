@@ -20,24 +20,23 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.example.clocarmus.library.LibraryRecord
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun WelcomeFlow(initial: OnboardingState, preview: String? = null, onComplete: (OnboardingState, Boolean) -> Unit) {
+internal fun WelcomeFlow(initial: OnboardingState, preview: String? = null, onComplete: (OnboardingState, Boolean, List<LibraryRecord>) -> Unit) {
     val context = LocalContext.current
     val sources = rememberSourceManagement(initial, preview != null)
     val state = sources.state
     val busy = sources.busy
     fun save(next: OnboardingState) = sources.save(next)
     var pageName by rememberSaveable { mutableStateOf(when (preview) {
-        "warning" -> "Warning"; "permission" -> "Permission"; "folders" -> "Folders"; "loading" -> "Loading"; else -> state.step.name
+        "warning" -> "Warning"; "permission" -> "Permission"; "folders" -> "Folders"; "loading", "scan", "scan-errors", "scan-cancelled" -> "Loading"; else -> state.step.name
     }) }
     val page = WelcomePage.valueOf(pageName)
     var skipped by rememberSaveable { mutableStateOf(state.initialSelectionSkipped) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     fun navigate(page: WelcomePage) {
         if (!busy) sources.save(state.advancingTo(page)) { pageName = page.name }
@@ -47,25 +46,6 @@ internal fun WelcomeFlow(initial: OnboardingState, preview: String? = null, onCo
             dialog = null
             sources.save(state.copy(initialSelectionSkipped = skipped).advancingTo(WelcomePage.Loading)) {
                 pageName = WelcomePage.Loading.name
-            }
-        }
-    }
-    LaunchedEffect(page) {
-        if (page == WelcomePage.Loading) {
-            // Start the three-second animation once the loading screen has drawn.
-            // Completion does not depend on selecting any folders.
-            withFrameNanos { }
-            if (preview == null) (context.applicationContext as com.example.clocarmus.ClocarmusApplication).library.refresh()
-            delay(3_000)
-            try {
-                if (preview == null) {
-                    withContext(Dispatchers.IO) { saveOnboarding(context.getSharedPreferences("onboarding", 0), state.copy(completed = true)) }
-                }
-                onComplete(state.copy(completed = true), skipped)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (exception: Exception) {
-                pageName = WelcomePage.Folders.name
-                error = exception.message ?: "Could not save setup. Please try again."
             }
         }
     }
@@ -81,7 +61,15 @@ internal fun WelcomeFlow(initial: OnboardingState, preview: String? = null, onCo
         })
     }
     val shownFolders = if (preview == "folders") listOf(OnboardingFolder("preview", "My Music", "USB storage - My Music")) else state.folders
-    WelcomeScreen(page, shownFolders,
+    if (page == WelcomePage.Loading) {
+        WelcomeScanGate(skipped || state.folders.isEmpty(), preview) { records ->
+            val completed = state.copy(completed = true)
+            if (preview == null) withContext(Dispatchers.IO) {
+                saveOnboarding(context.getSharedPreferences("onboarding", 0), completed)
+            }
+            onComplete(completed, skipped, records)
+        }
+    } else WelcomeScreen(page, shownFolders,
         onNext = {
             if (!busy) when (page) {
                 WelcomePage.Welcome -> navigate(WelcomePage.Warning)
@@ -112,8 +100,7 @@ internal fun WelcomeFlow(initial: OnboardingState, preview: String? = null, onCo
             } else dialog = null
         }) { Text(if (dialog == "permission-denied") "Open settings" else "Cancel") } })
     SourceManagementError(sources)
-    if (error != null) AlertDialog(onDismissRequest = { error = null }, title = { Text("Setup could not finish") },
-        text = { Text(error!!) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
+
 }
 
 /** Browse only granted trees; all provider queries run on IO, never during composition. */

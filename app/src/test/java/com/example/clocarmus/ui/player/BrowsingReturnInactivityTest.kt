@@ -12,6 +12,39 @@ import org.junit.Test
 class BrowsingReturnInactivityTest {
     private fun TestScope.advance(ms: Long) { advanceTimeBy(ms); runCurrent() }
 
+    @Test fun scanResultUsesTenSecondsAndRetryDisarmsOldDeadline() = runTest {
+        var returns = 0
+        val timer = BrowsingReturnInactivity(backgroundScope, 10_000) { returns++ }
+        timer.setActive(true)
+        timer.trackSelected()
+        advance(9_999)
+        timer.cancel() // Retry is synchronous, before repository work starts.
+        timer.setActive(false)
+        advance(60_000)
+        assertEquals(0, returns)
+        timer.setActive(true)
+        timer.trackSelected()
+        advance(9_999); assertEquals(0, returns)
+        advance(1); assertEquals(1, returns)
+    }
+
+    @Test fun scanResultHoldAndBackgroundRequireFullIntervalAfterReturn() = runTest {
+        var returns = 0
+        val timer = BrowsingReturnInactivity(backgroundScope, 10_000) { returns++ }
+        timer.setActive(true)
+        timer.trackSelected()
+        advance(9_000)
+        timer.touch(true)
+        advance(30_000); assertEquals(0, returns)
+        timer.touch(false)
+        advance(9_000)
+        timer.setActive(false)
+        advance(30_000); assertEquals(0, returns)
+        timer.setActive(true)
+        advance(9_999); assertEquals(0, returns)
+        advance(1); assertEquals(1, returns)
+    }
+
     @Test fun queueEntryArmsWithoutSelectionAndPopupReturnRearmsWithFreshInterval() = runTest {
         var returns = 0
         val timer = BrowsingReturnInactivity(backgroundScope) { returns++ }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 internal const val METADATA_READER_VERSION = 3
+private const val SCAN_READ_PARALLELISM = 4
 private const val SCAN_BATCH_SIZE = 32
 private const val SCAN_PUBLISH_INTERVAL_MS = 250L
 
@@ -33,6 +34,8 @@ internal class LocalLibrary(private val context: Context, private val documents:
     private val dirtySources = mutableSetOf<String>()
     private var allRequested = false
     private var scanJob: Job? = null
+    private var nextPassId = 0L
+    private var onboardingPassId: Long? = null
     private var generation = 0L
     private var directoryCache = emptyList<LibraryDirectory>()
     private var configuration = OnboardingState()
@@ -109,6 +112,20 @@ internal class LocalLibrary(private val context: Context, private val documents:
             requests.trySend(Unit)
         }
     }
+    /** Retained across Activity recreation; retries use the same serialized scanner. */
+    fun onboardingScan(retry: Boolean = false): Long = synchronized(requestLock) {
+        if (!retry) onboardingPassId?.let { return@synchronized it }
+        val summary = state.value.summary
+        val config = loadOnboarding(prefs)
+        val matches = configuration.folders == config.folders && configuration.exclusions == config.exclusions
+        val pass = if (!retry && summary.running && matches) summary.passId else {
+            refresh()
+            nextPassId + 1
+        }
+        onboardingPassId = pass
+        pass
+    }
+
     fun cancel() {
         synchronized(requestLock) {
             dirtySources.clear(); allRequested = false
@@ -207,8 +224,11 @@ internal class LocalLibrary(private val context: Context, private val documents:
         }
         mutable.value = mutable.value.copy(records = records, playlists = playlists, folders = FolderTree(entries.values.toList()), version = version, ready = ready)
     }
-    private suspend fun scan(wanted: Set<String>) {
-        var summary = ScanSummary(running = true)
+    private suspend fun scan(wanted: Set<String>) = coroutineScope { scanPass(wanted, this) }
+
+    private suspend fun scanPass(wanted: Set<String>, readScope: CoroutineScope) {
+        val timings = ScanTimings()
+        var summary = ScanSummary(running = true, passId = synchronized(requestLock) { ++nextPassId })
         var cancelled = false
         val startedGeneration: Long
         val config = loadOnboarding(prefs)
@@ -236,8 +256,8 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 }
                 allowed
             }
-            val version = db.commit(retained.filter { before.byId[it.id] != it }, removed, playlists, directoryCache)
-            if (version != before.version || configChanged) publish(retained, playlists, version)
+            val version = timings.measure(ScanStage.COMMIT) { db.commit(retained.filter { before.byId[it.id] != it }, removed, playlists, directoryCache) }
+            if (version != before.version || configChanged) timings.measure(ScanStage.PUBLISH) { publish(retained, playlists, version) }
             mutable.value = mutable.value.copy(summary = summary)
         }
         context.contentResolver.let { resolver -> observers.forEach { runCatching { resolver.unregisterContentObserver(it) } }; observers.clear() }
@@ -278,14 +298,14 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 val playlists = if (added.isEmpty()) before.playlists else before.playlists.copy(
                     imported = (before.playlists.imported + added).sortedByDescending { it.timestamp })
                 val directories = if (directoriesChanged) directoriesById.values.toList() else null
-                val version = db.commit(staged.values, emptyList(), playlists, directories)
+                val version = timings.measure(ScanStage.COMMIT) { db.commit(staged.values, emptyList(), playlists, directories) }
                 if (directories != null) directoryCache = directories
                 metadataRefreshIds.removeAll(refreshedMetadata)
                 refreshedMetadata.clear()
                 staged.clear()
                 directoriesChanged = false
-                if (version != before.version) publish(recordsById.values.toList(), playlists, version)
-                mutable.value = mutable.value.copy(summary = summary)
+                if (version != before.version) timings.measure(ScanStage.PUBLISH) { publish(recordsById.values.toList(), playlists, version) }
+                mutable.value = mutable.value.copy(summary = summary.copy(elapsedMillis = timings.elapsedMillis))
                 lastPublish = SystemClock.elapsedRealtime()
             }
         }
@@ -314,6 +334,28 @@ internal class LocalLibrary(private val context: Context, private val documents:
             staged[merged.id] = merged
             if (!publishedTrack) { flush(); publishedTrack = true } else flushIfDue()
         }
+        val inFlight = mutableSetOf<String>()
+        val reads = ScanReadQueue<ScanAudioRead>(readScope, SCAN_READ_PARALLELISM) { result ->
+            inFlight.remove(result.document.location)
+            val (document, path, known, trackId, outcome) = result
+            val failure = outcome.exceptionOrNull()
+            if (failure != null) {
+                summary = summary.copy(failures = summary.failures + "${document.name}: ${failure.message ?: "Unreadable audio"}")
+                if (known != null) save(known.copy(paths = listOf(path), availability = Availability.UNREADABLE))
+            } else {
+                val (metadata, fingerprint) = outcome.getOrThrow()
+                val record = LibraryRecord(trackId, document.location, document.uri.toString(), document.name,
+                    document.size, document.modified, fingerprint, metadata,
+                    known?.importedAt ?: result.importedAt, listOf(path))
+                if (known == null && fingerprint.isNotEmpty() && fingerprint in originalFingerprints) {
+                    pending[document.location] = record
+                } else {
+                    refreshedMetadata.add(trackId)
+                    save(record)
+                    if (trackId !in staged) metadataRefreshIds.remove(trackId)
+                }
+            }
+        }
         try {
             for (source in requested) {
                 val tree = Uri.parse(source.uri)
@@ -324,7 +366,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
                     currentCoroutineContext().ensureActive()
                     flushIfDue()
                     if (!visited.add(id)) { complete = false; return }
-                    val cursor = documents.children(tree, id)
+                    val cursor = timings.measure(ScanStage.QUERY) { documents.children(tree, id) }
                     val directoryId = directories.lastOrNull() ?: source.uri
                     directoriesSeen.add(directoryId)
                     cursor.use {
@@ -344,34 +386,34 @@ internal class LocalLibrary(private val context: Context, private val documents:
                                 val location = documentLocation(tree, docId)
                                 sourceSeen.add(location)
                                 val path = LibraryPath(source.uri, directories, names)
+                                // A repeated physical location (overlapping grants) must
+                                // see the first read before deciding whether to read again.
+                                if (location in inFlight) reads.drain()
                                 val known = recordsByLocation[location]
                                 val document = AudioDocument(uri, location, name, mime, if (it.isNull(3)) -1 else it.getLong(3), if (it.isNull(4)) 0 else it.getLong(4))
-                                try {
-                                    if (known != null && (known.id !in metadataRefreshIds || known.id in refreshedMetadata) && document.size >= 0 && document.modified > 0 && known.size == document.size && known.modified == document.modified && known.availability != Availability.UNREADABLE) {
-                                        save(known.copy(uri = uri.toString(), filename = name, paths = listOf(path), availability = Availability.AVAILABLE))
-                                    } else {
-                                        val pendingRecord = pending[location]
-                                        val trackId = known?.id ?: pendingRecord?.id ?: "local:${UUID.randomUUID()}"
-                                        if (pendingRecord != null) {
-                                            pending[location] = pendingRecord.copy(paths = (pendingRecord.paths + path).distinct())
-                                            continue
-                                        }
-                                        val (metadata, fingerprint) = documents.audio(document, trackId)
-                                        val record = LibraryRecord(trackId, location, uri.toString(), name, document.size, document.modified,
-                                            fingerprint, metadata, known?.importedAt ?: System.currentTimeMillis(), listOf(path))
-                                        if (known == null && fingerprint in originalFingerprints) {
-                                            pending[location] = record
-                                        } else {
-                                            refreshedMetadata.add(trackId)
-                                            save(record)
-                                            // An unchanged reread is already durable.
-                                            if (trackId !in staged) metadataRefreshIds.remove(trackId)
-                                        }
+                                if (document.size < 0 || document.modified <= 0) timings.unreliableAttributes.incrementAndGet()
+                                if (known != null && (known.id !in metadataRefreshIds || known.id in refreshedMetadata) && document.size >= 0 && document.modified > 0 && known.size == document.size && known.modified == document.modified && known.availability != Availability.UNREADABLE) {
+                                    timings.cached.incrementAndGet()
+                                    save(known.copy(uri = uri.toString(), filename = name, paths = listOf(path), availability = Availability.AVAILABLE))
+                                } else {
+                                    val pendingRecord = pending[location]
+                                    val trackId = known?.id ?: pendingRecord?.id ?: "local:${UUID.randomUUID()}"
+                                    if (pendingRecord != null) {
+                                        pending[location] = pendingRecord.copy(paths = (pendingRecord.paths + path).distinct())
+                                        continue
                                     }
-                                } catch (cancelled: CancellationException) { throw cancelled }
-                                catch (exception: Exception) {
-                                    summary = summary.copy(failures = summary.failures + "$name: ${exception.message ?: "Unreadable audio"}")
-                                    if (known != null) save(known.copy(paths = listOf(path), availability = Availability.UNREADABLE))
+                                    val importedAt = known?.importedAt ?: System.currentTimeMillis()
+                                    inFlight.add(location)
+                                    reads.submit {
+                                        val start = System.nanoTime()
+                                        timings.reads.incrementAndGet()
+                                        val outcome = try {
+                                            Result.success(documents.audio(document, trackId, timings))
+                                        } catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (exception: Exception) { Result.failure(exception) }
+                                        finally { timings.record(ScanStage.AUDIO, System.nanoTime() - start) }
+                                        ScanAudioRead(document, path, known, trackId, outcome, importedAt)
+                                    }
                                 }
                             }
                         }
@@ -387,6 +429,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
                     summary = summary.copy(incomplete = true, failures = summary.failures + "${source.name}: ${exception.message ?: "Source unavailable"}")
                 }
             }
+            reads.drain()
             // Absence is evidence only when every source covering this physical copy completed.
             val missing = original.filter { record -> record.paths.isNotEmpty() && record.paths.all { path ->
                 path.source in completed && record.location !in seen[path.source].orEmpty()
@@ -413,8 +456,8 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 }
                 directoryCache = directoryCache.filter { it.source !in completed || it.id in directoriesSeen }
                     .map { if (it.source in failedSources) it.copy(available = false) else it }
-                val version = db.commit(reconciled.filter { before.byId[it.id] != it }, emptyList(), before.playlists, directoryCache)
-                if (version != before.version) publish(reconciled, before.playlists, version)
+                val version = timings.measure(ScanStage.COMMIT) { db.commit(reconciled.filter { before.byId[it.id] != it }, emptyList(), before.playlists, directoryCache) }
+                if (version != before.version) timings.measure(ScanStage.PUBLISH) { publish(reconciled, before.playlists, version) }
             }
         } catch (exception: CancellationException) { cancelled = true; summary = summary.copy(incomplete = true) }
         catch (exception: Exception) { summary = summary.copy(incomplete = true, failures = summary.failures + (exception.message ?: "Scan failed")) }
@@ -422,14 +465,17 @@ internal class LocalLibrary(private val context: Context, private val documents:
             withContext(NonCancellable) {
                 // Cancellation retains successfully read records, but reset/configuration
                 // generations must never resurrect work from an obsolete scan.
-                try { flush() } catch (exception: Exception) {
+                try {
+                    reads.cancelAndDrainCompleted()
+                    flush()
+                } catch (exception: Exception) {
                     summary = summary.copy(incomplete = true, failures = summary.failures + (exception.message ?: "Scan could not save"))
                 }
                 mutex.withLock {
                     if (generation == startedGeneration) {
                         metadataRefreshIds.retainAll(mutable.value.records.map { it.id }.toSet())
                         if (metadataRefreshIds.isEmpty()) metadataPrefs.edit().putInt("readerVersion", METADATA_READER_VERSION).commit()
-                        mutable.value = mutable.value.copy(summary = summary.copy(running = false))
+                        mutable.value = mutable.value.copy(summary = summary.copy(running = false, elapsedMillis = timings.elapsedMillis, cancelled = cancelled))
                         val previous = mutableCompletedScan.value?.configuration
                         if (!cancelled && (previous == null || previous.folders != config.folders ||
                                 previous.exclusions != config.exclusions)) {
@@ -437,7 +483,17 @@ internal class LocalLibrary(private val context: Context, private val documents:
                         }
                     }
                 }
+                android.util.Log.i("ClocarmusScan", "${timings.report()} incomplete=${summary.incomplete} cancelled=$cancelled")
             }
         }
     }
 }
+
+private data class ScanAudioRead(
+    val document: AudioDocument,
+    val path: LibraryPath,
+    val known: LibraryRecord?,
+    val trackId: String,
+    val outcome: Result<Pair<TrackMenuEntry, String>>,
+    val importedAt: Long
+)

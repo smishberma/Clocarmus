@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 val staticSplash = referencePreview && intent.getBooleanExtra("splash_preview", false)
                 val ready by startup.ready.collectAsState()
                 val welcomePreview = if (referencePreview) intent.getStringExtra("welcome_preview")?.takeIf {
-                    it in setOf("welcome", "warning", "permission", "folders", "loading")
+                    it in setOf("welcome", "warning", "permission", "folders", "loading", "scan", "scan-errors", "scan-cancelled")
                 } else null
                 var setupComplete by rememberSaveable { mutableStateOf(false) }
                 val onboarding = (application as ClocarmusApplication).onboarding
@@ -103,8 +103,8 @@ class MainActivity : ComponentActivity() {
                         hideSystemBars()
                     }
                     if (!staticSplash && showWelcome && (ready != null || referencePreview)) {
-                        WelcomeFlow(onboarding, welcomePreview) { completed, skipped ->
-                            if (welcomePreview == null) (application as ClocarmusApplication).completeOnboarding(completed, skipped)
+                        WelcomeFlow(onboarding, welcomePreview) { completed, skipped, records ->
+                            if (welcomePreview == null) (application as ClocarmusApplication).completeOnboarding(completed, skipped, records)
                             setupComplete = true
                         }
                     }

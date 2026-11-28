@@ -22,6 +22,7 @@ internal fun LibraryScanDialog(onDismiss: () -> Unit) {
         title = { Text(if (summary.running) "Scanning music…" else "Library scan") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             Text("${snapshot.records.size} tracks indexed\n${summary.added} added · ${summary.updated} updated\n${summary.missing} confirmed missing · ${summary.failures.size} failures")
+            if (summary.elapsedMillis > 0) Text("Elapsed: ${String.format(java.util.Locale.getDefault(), "%.1f", summary.elapsedMillis / 1000.0)} seconds")
             if (summary.incomplete) Text("Scan incomplete or cancelled. Unvisited files are kept.")
             summary.failures.forEach { Text(it) }
             error?.let { Text(it) }

@@ -1,8 +1,8 @@
 # Clocarmus — v1 plan
 
-**Current implementation stage (2026-11-12): Real playback and lifecycle — in progress.** Normal browsing uses the real local library and now connects to a process-owned playback controller with platform decoding, a media-playback foreground service, media-session controls, focus/output interruption handling, and atomic paused-restoration checkpoints. Reference previews retain demo fixtures. Genuine Shuffle now includes collection refresh, consumption/replay, durable collection history, linked queue/cursor recovery and virtualized Queue rows; general mixed-duplicate performance, full large-library acceptance, opt-in startup/sleep autoplay and broader hardware acceptance remain pending. See [implementation contracts and limits](docs/compatibility-and-contracts.md). Historical demo-stage validation notes below describe their original builds.
+**Current implementation stage (2026-11-28): Real playback and lifecycle — in progress; browser and scanner performance revisions implemented.** Normal browsing uses the real local library and now connects to a process-owned playback controller with platform decoding, a media-playback foreground service, media-session controls, focus/output interruption handling, and atomic paused-restoration checkpoints. Reference previews retain demo fixtures. Genuine Shuffle now includes collection refresh, consumption/replay, durable collection history, linked queue/cursor recovery and virtualized Queue rows; general mixed-duplicate performance, full large-library acceptance, opt-in startup/sleep autoplay and broader hardware acceptance remain pending. Shared library browsers now use lazy rows, All Tracks prepares sorting/search off the UI thread, and scanning uses batched persistence, four concurrent metadata readers and shared artwork caching without whole-file audio hashing. Physical Android 11 SD-card performance remains awaiting user testing. See [implementation contracts and limits](docs/compatibility-and-contracts.md) and [browser behavior and validation](docs/ui-transitions.md). Historical demo-stage validation notes below describe their original builds.
 
-Status: main player, menu, All Tracks, Artists, the three-screen Albums demo flow, Playlists browsing/management, the five-screen Genres flow, the main-player Manage playlists popup, the two-screen Folders demo flow, the fresh-start Splash screen, shared Track Options with next/stop scheduling and Track info, the main-player Queues/Track info button redesign, playback Queue management, and the Settings demo flow (035–045) are implemented on `headunit_a6`. Browsers use demo metadata with search, retained list state, selection, interactive fast scrolling, and the 15-second inactivity return after track selection. Artist Play all and Play album update the demo queue, disable shuffle, and return immediately. Shared album options support entry from Artists and an explicitly scoped Album Artist shortcut. Automatic marquees for overflowing music titles and metadata are implemented across the player and all eight track, artist, and album browsing panes. Welcome onboarding (046–050) is implemented with Android permission requests, persisted tree grants and exclusions, completion routing, and the centered Lottie loading animation (three seconds on black). Optional Launcher mode and the app drawer (051–052) are implemented with real Android app discovery and Home selection; the existing clock and player UI are reused. Real library and initial audio playback are connected; the remaining playback contracts and platform acceptance work are in progress.
+Historical visual-shell status: main player, menu, All Tracks, Artists, the three-screen Albums demo flow, Playlists browsing/management, the five-screen Genres flow, the main-player Manage playlists popup, the two-screen Folders demo flow, the fresh-start Splash screen, shared Track Options with next/stop scheduling and Track info, the main-player Queues/Track info button redesign, playback Queue management, and the Settings demo flow (035–045) are implemented on `headunit_a6`. Browsers use demo metadata with search, retained list state, selection, interactive fast scrolling, and the 15-second inactivity return after track selection. Artist Play all and Play album update the demo queue, disable shuffle, and return immediately. Shared album options support entry from Artists and an explicitly scoped Album Artist shortcut. Automatic marquees for overflowing music titles and metadata are implemented across the player and all eight track, artist, and album browsing panes. Welcome onboarding (046–050) is implemented with Android permission requests, persisted tree grants and exclusions, completion routing, and the centered Lottie loading animation (three seconds on black). Optional Launcher mode and the app drawer (051–052) are implemented with real Android app discovery and Home selection; the existing clock and player UI are reused. Real library and initial audio playback are connected; the remaining playback contracts and platform acceptance work are in progress.
 
 ## 1. Product and constraints
 
@@ -118,7 +118,7 @@ The splash composition and process-scoped startup gate are implemented. Follow `
 
 - Show the app-controlled splash only on a fresh app start, including a fresh boot-triggered launch. Do not replay it on a return to an already-running app, wake of an existing session, ordinary recomposition, or activity recreation within that session.
 - Display static branding with no sound or logo animation. Once essential startup state is ready, begin a 300 ms fade into the destination. There is no forced minimum display duration or artificial branding delay.
-- Essential readiness means local settings/onboarding status and sufficient saved session state to select and render the destination. Do not wait for a full library scan, removable storage to mount, artwork decoding, or metadata/content fingerprint processing. Continue discovery after showing the player.
+- Essential readiness means local settings/onboarding status and sufficient saved session state to select and render the destination. Do not wait for a full library scan, removable storage to mount, artwork decoding, or metadata processing. Continue discovery after showing the player.
 - First-time users go to onboarding. Users who completed or explicitly skipped onboarding go to the main player with playback restored paused by default; subsequent qualifying startups may use the explicit opt-in autoplay policy below. The welcome flow (046–050) now owns first-time routing; completed or skipped setup routes to the player.
 - Splash completion itself never requests playback; qualifying startup autoplay is owned by the separate service policy. Returning to an existing background playback session skips the custom splash and leaves that session's playback unchanged.
 - Keep startup initialization separate from screen composition and gate navigation once per fresh startup. Recoverable storage/scan failures should appear in the destination UI rather than holding branding indefinitely.
@@ -500,9 +500,9 @@ Agreed on 2026-11-11 against implemented references 035–050, including gradien
 
 #### Onboarding and shared source management
 
-- Retain Welcome → Drive safely → Storage permission → Select folders → Loading. Back navigates earlier steps; Back on Welcome offers confirmed setup skipping. Continuing without folders requires confirmation. Completing or skipping setup persists completion and prevents onboarding on later ordinary launches.
+- Retain Welcome → Drive safely → Storage permission → Select folders → Library scan (planned replacement for the timed Loading step). Back navigates earlier steps; Back on Welcome offers confirmed setup skipping. Continuing without folders requires confirmation. Completing or skipping setup persists completion and prevents onboarding on later ordinary launches.
 - The selected-folder list uses the lower left area as a vertical scroll viewport. Folder rows grow to fit both name and location text, including device-specific font metrics; every added folder remains reachable by scrolling.
-- Retain the centered three-second loading animation on black, then open the player while discovery continues in the background. The animation does not certify scan completion; publish discovered tracks progressively under the library rules. Setup completion must be saved successfully before reporting it complete; saving errors remain retryable. This onboarding animation is distinct from the readiness-gated splash, which has no forced delay.
+- Replace the fixed three-second onboarding loading screen with the scan-gated screen specified below. Continue progressive durable imports internally, but enter the player only after successful completion or the agreed error/cancel Continue path. Save onboarding completion successfully before reporting it complete; saving errors remain retryable. Ordinary splash/startup readiness remains independent of scanning.
 - Neither completing/skipping setup nor changing the autoplay switch starts music. Empty setup remains valid and folder management is available later in Settings.
 - Onboarding and Settings must share the same saved real sources and per-source exclusions. Replace Settings' separate demo-source list during library integration; folders selected in onboarding immediately appear in Manage folders. Apply the previously agreed scope, overlap, exclusion, confirmation, permission recovery, and rescan rules.
 - Individual folder selection remains available when broad audio permission is denied. Granting broad permission never imports unselected device folders. Cancelling a picker leaves existing sources unchanged.
@@ -513,13 +513,44 @@ Agreed on 2026-11-11 against implemented references 035–050, including gradien
 
 Agreed on 2026-11-24. This is a one-time initialization after completed onboarding, not a new autoplay or ordinary-startup rule.
 
-- Open the main player after the existing onboarding loading flow while the initial scan continues. Keep the UI usable; do not extend the loading screen to await scanning.
-- Once the initial scan finishes, if no queue or selected track already exists and the user has not taken playback/queue actions, create a queue from all available library tracks in alphabetical song-title order using the existing All Tracks sorting rules. Select its first entry at 0:00 and remain paused, ready for explicit Play. The initial queue uses the default shuffle-off state.
-- Wait for the initial scan's completion rather than selecting from the first progressive import batch. If it has already completed when onboarding finishes, initialize when entering the player. Continue allowing normal browsing and explicit selection while discovery runs.
+- Updated on 2026-11-28: keep the initial onboarding scan screen visible until the scan settles. Enter the player on success, or through Continue/timeout after errors or cancellation, as specified below.
+- When proceeding from the settled onboarding scan result (success, error Continue/timeout, or cancelled Continue/timeout), if no queue or selected track already exists and the user has not taken playback/queue actions, create a queue from all available library tracks in alphabetical song-title order using the existing All Tracks sorting rules. Select its first entry at 0:00 and remain paused, ready for explicit Play. The initial queue uses the default shuffle-off state.
+- Initialize from the available durably imported records when entering the player, not from the first progressive batch. Error/cancelled continuation may use a partial library. Do not initialize while an error result is awaiting a possible Rescan; initialise at most once across retries.
 - User track selection, playback actions, or queue changes before initialization cancel this automatic selection. Recheck eligibility when committing the queue so a late scan/preparation callback cannot replace a newer user choice, including a deliberately cleared queue.
 - Preserve any existing queue/selection instead of constructing a replacement; onboarding completion itself never requests playback. The resulting initial selection remains paused regardless of the autoplay setting. Ordinary later launches and reconnection to live playback retain their existing restoration/lifecycle rules.
 - Empty completed setup, skipped setup, or a completed initial scan with no available tracks leaves an empty paused player when there is no existing session to preserve. Do not leave a pending selection that activates on unrelated later imports, folder additions, or rescans.
 - Treat initialization as a one-time operation tied to onboarding and its initial scan; duplicate completion notifications must not repeat it. Save the resulting queue/selection through the existing playback snapshot path. Selection/preparation alone must not update Recently played or count as actual playback.
+
+#### Onboarding library scan and result screen — implemented
+
+Agreed on 2026-11-28. References: `design/screens/library-scan-onboarding/library-scan-onboarding-screen.png` and `design/screens/library-scan-onboarding/library-scan-onboarding-screen-error.png`. Use `design/assets/library-scan-onboarding/library-scan-icon.svg` for the panel icon and the existing loading Lottie at the bottom.
+
+- Replace the old fixed-duration loading presentation with the full-screen black onboarding layout: centered scan-status panel and bottom animation. Reuse the actual Scan status data, including indexed track count, added/updated/confirmed-missing/failure counts, elapsed time, and scrollable failure details on the result screen. Mockup counts are examples only.
+- While scanning, show “Scanning music…” and Cancel, animate the bottom Lottie, and remain on this screen with no inactivity timeout. There is no minimum display duration; successful completion automatically proceeds to the player. A successful zero-track scan proceeds to an empty paused player.
+- File failures, inaccessible sources, and an incomplete scan show “Errors found” with Rescan and Continue. Explicit user cancellation shows “Scan cancelled” with the same actions. Freeze the bottom animation on these settled result screens so it does not imply active scanning.
+- Cancel and Android Back during scanning request cancellation through the existing repository. Wait for its workers to settle and completed imports to be saved before displaying the cancelled result; preserve successfully imported tracks and existing incomplete-scan safety rules. Do not treat a cancellation request alone as completed cancellation.
+- Continue or Android Back on the result screen proceeds to the player using available imports. Build the alphabetical initial queue and select its first entry at 0:00 paused under the existing one-time initialization rules, preserving any existing session/user choice. Autoplay remains suppressed and merely selecting the track does not update Recently played.
+- Start a ten-second inactivity countdown on each error/cancelled result. Touches reset it; holds suspend it until release. Suspend while backgrounded and start a full interval on return. Timeout performs the same Continue action. No timeout can interrupt an active scan, cancellation settling, or a new retry.
+- Rescan cancels the countdown immediately and requests all selected sources through the shared optimized scanner. Return to the active scan presentation and reset the per-pass summary from repository state; do not clear successful imports or rebuild the database. Serialize/coalesce requests so repeated taps cannot start overlapping scan passes.
+- Reuse `LocalLibrary` and the existing Scan status refresh/cancel paths. Preserve its cached size/modified evidence, bounded four-reader IO window, serialized result application, shared artwork cache, changed-record batch commits, and unchanged-record read/write avoidance. Do not add a separate onboarding scanner, forced metadata reread, or whole-file audio hashing. Providers lacking reliable attributes retain the scanner's existing reread policy.
+- Observe completion only after the applicable pass's pending reads/results and durable writes have settled. Bind the UI, timers, retries, and player handoff to the current onboarding scan so stale summaries/completions cannot exit a newer retry. Perform the completion/queue handoff once.
+- Persist the unfinished scan step. After process death or power loss, reopen this step and restart via the optimized scanner, reusing saved sources/imports. During an ordinary foreground return, observe the existing process-owned scan rather than launching a duplicate.
+- Mark onboarding fully complete only when proceeding through success, Continue, or timeout. Confirmed skipped setup or setup without folders bypasses scanning and enters the empty player under existing rules. Completion-save failures remain retryable; do not report success or start audio on failure.
+- This changes only first-time onboarding gating. Ordinary launches, Settings rescans, and background refresh retain their existing nonblocking library behavior.
+
+Implemented and validated on 2026-11-28. The existing persisted `Loading` step now
+hosts the real scan gate; process-owned pass IDs preserve the attempt across
+Activity recreation, and final continuation passes its durable records directly
+to paused initial selection. Shared result inactivity uses a ten-second interval.
+Debug and instrumentation builds, compatibility verification and lint pass (zero
+errors, 61 warnings). Host tests: 239 passed, one optional measurement skipped.
+All 41 library/onboarding playback tests pass on both API 23 and API 29, including
+long scans, settled cancellation, retry, partial-import continuation and paused
+initial selection; three final screen/handoff checks also pass on both runtimes.
+Both reference screens were visually compared on `headunit_a6`; normal launches
+were restored afterward. Captures: `build/visual-comparison/scan*`; validation logs:
+`build/validation/onboarding-scan-2026-11-28/`. Physical head-unit/provider and
+process-kill/power-loss acceptance remain pending.
 
 #### Settings and display behavior
 
@@ -740,7 +771,7 @@ Implementation (2026-11-16): fixed drawer-specific SVG actions, page-one opening
 
 ### Sources and discovery — implementation in progress
 
-Agreed on 2026-11-07. The following rules govern the planned real library; existing demo browsers and persistence do not implement them yet.
+Agreed on 2026-11-07; scan-performance and identity tradeoffs updated on 2026-11-28. The real library now implements selected-source discovery, persistence and browser integration. Phase 3 below records the implemented performance revisions and remaining acceptance work.
 
 #### Source scope and exclusions
 
@@ -757,7 +788,7 @@ Agreed on 2026-11-07. The following rules govern the planned real library; exist
 - During the first scan, publish completed imports progressively so tracks can be browsed and explicitly played before the scan finishes. Scanning never starts playback automatically.
 - Use one coordinated scan at a time. Combine repeated requests for a source already being scanned; queue newly requested sources. Implementation detail: do not lose a change reported after its directory was already visited—retain dirty state for a follow-up pass where needed.
 - Allow cancellation. Preserve completed imports/updates, mark the scan incomplete, and never mark unvisited files missing because of cancellation, failure, permission loss, or disconnection. Confirm absence only from successful traversal of the relevant accessible scope.
-- Report added, updated, confirmed-missing, and failed-file counts in an in-app summary, with failure details and an explicit incomplete/cancelled state. No scan-completion notification is requested.
+- Report added, updated, confirmed-missing, and failed-file counts and elapsed scan time in an in-app summary, with failure details and an explicit incomplete/cancelled state. No scan-completion notification is requested.
 - Cache identity and metadata work instead of rereading every unchanged file on every refresh. Keep scan/reconciliation results versioned for stable queue snapshots and Genuine Shuffle's cached membership access.
 
 #### Availability, cleanup, and source removal
@@ -772,8 +803,8 @@ Agreed on 2026-11-07. The following rules govern the planned real library; exist
 
 #### Identity, metadata, and scan errors
 
-- Confidently identified moves/renames within selected sources preserve stable track identity, favorites, playlist memberships, and history. Use background content inspection and cached evidence; do not infer identity from matching titles alone.
-- If multiple identical copies make a relocation ambiguous, retain the old entry as unavailable and import the new location separately. Never guess which copy should inherit references. Matching details still require implementation validation.
+- Updated by agreement on 2026-11-28: prioritize fast scans and omit full-file content hashing. Preserve stable track identity, favorites, playlist memberships, and history when provider authority/document ID stays the same. Moves/renames changing that identity can import a new track without transferring memberships; retain the old unavailable entry until explicit cleanup. Do not infer identity from matching titles, sizes or partial hashes.
+- Identical physical copies at different provider locations remain separate entries. Normal scans do not compute relocation fingerprints; a new provider identity does not inherit an unavailable entry's references by guesswork.
 - Refresh externally edited tags at the same location while preserving identity and memberships. Moving and editing a file simultaneously may prevent confident identification; that limitation is accepted. This does not establish a rule for an unrelated file replacing the original at the same location.
 - Import otherwise supported tracks without tags or artwork. Use filename for missing title, Unknown artist/Unknown album, and local placeholder artwork; preserve the existing Unknown year rule. Store raw tags separately so Track info does not misrepresent display fallbacks as file metadata.
 - Continue scanning after individual unreadable/corrupt-file errors and record them in the summary. Keep already-known unreadable tracks as unavailable with cached metadata. Newly found files that cannot be identified as supported audio appear in failure details rather than as playable entries; ordinary unrelated non-audio files are simply outside the import scope.
@@ -810,7 +841,7 @@ Keep all data on the device:
 - Preferences: onboarding completion and first unfinished step, autoplay and boot-opening switches, appearance/display settings, 12/24-hour clock mode (date fixed DD-MM-YYYY), and shared source configuration.
 - Bounded local diagnostic events.
 
-A location identifies a physical copy; a content fingerprint is evidence for relocation, not a global uniqueness constraint. Use transactional persistence for playlist changes and identity reconciliation. Deleting a playlist never deletes audio files.
+A provider authority plus opaque document ID identifies a physical copy. The serialized fingerprint field remains for backward decoding, but new metadata reads leave it empty; an empty fingerprint is never relocation evidence or a uniqueness constraint. Legacy fingerprints do not trigger background full-file hashing or a forced metadata refresh. Use transactional persistence for playlist changes and identity reconciliation. Deleting a playlist never deletes audio files.
 
 ## 4. Playback and platform behavior
 
@@ -968,7 +999,7 @@ These are implementation directions, not approved exact dependency versions:
 - Compose screens and state holders render repository/player state and send user actions through explicit interfaces.
 - A library repository owns local database access, source membership, metadata, search, playlists, and recent lists.
 - A storage-access layer encapsulates Android-granted folder references, persisted access, traversal, and access recovery.
-- A scanner performs cancellable incremental metadata/content processing and transactional reconciliation.
+- A scanner performs cancellable incremental discovery, metadata/artwork processing and transactional reconciliation without whole-file audio hashing.
 - A playback service owns the player and Android media session; UI controls connect to that session rather than create their own players.
 - A playback-state store saves snapshots periodically and on meaningful transitions, and restores coherent state independently of screen creation, paused by default with separately evaluated opt-in autoplay eligibility.
 - A settings store and clock presentation layer keep appearance/time updates independent of scanning and playback.
@@ -985,10 +1016,12 @@ Implementation started 2026-11-12: compatible Media3/Room runtime versions are p
 - Confirm the existing build/toolchain and available AVD API level, dimensions, and density.
 - Verify and pin dependencies compatible with API 23; document sources and any necessary configuration changes.
 - Validate folder selection and persisted access, representative audio decoding/seeking, background service/session behavior, and paused restoration on minimum and modern Android AVDs.
-- Define relocation matching for unique fingerprints and safe ambiguity handling for duplicate copies.
+- Preserve provider-location identity and separate physical copies; apply the 2026-11-28 decision to omit full-file hashing and accept new identities after provider-ID-changing moves/renames.
 - Document boot-launch and actual sleep-detection limitations rather than presenting AVD behavior as head-unit compatibility.
 
 ### Phase 2 — Visual shell and onboarding
+
+- Implement the onboarding library scan/result screens using the optimized shared scanner, replacing timed loading with scan-gated completion, cancellable retries, ten-second result inactivity, durable step recovery, and one-time paused queue handoff.
 
 - Album art Customize implemented with the persisted Blur album art toggle, fixed moderate background-only blur, API 23 CPU processing off-main, and Background-reset integration.
 
@@ -1013,8 +1046,35 @@ Implementation started 2026-11-12: compatible Media3/Room runtime versions are p
 
 Implementation started 2026-11-12. The first scanner/database/browser integration is implemented; remaining acceptance work and limitations are recorded in [the implementation contracts](docs/compatibility-and-contracts.md). This phase is not yet complete.
 
-- Implement database/preferences and the completed Library and source management specification: selected sources and per-source exclusions, progressive recursive discovery, metadata/artwork caching, coordinated cancellable incremental refresh, availability reasons, permission recovery, confirmed-missing cleanup, and in-app scan summaries.
-- Implement renamed/moved-file reconciliation and overlapping-source handling.
+Browser performance revision implemented on 2026-11-27:
+
+- Shared track, artist, album, playlist, genre and folder lists use `LazyColumn` with stable row IDs instead of composing every row on opening. Each destination retains its first visible item and pixel offset, search, selection, navigation return targets and Track Options behavior.
+- All Tracks sorts and filters on `Dispatchers.Default` when the library or query changes. The displayed results retain their matching query for playback scope; transport/navigation recompositions reuse them. A changed search resets the list to the top.
+- The shared scrollbar jumps directly to list positions using row/gap geometry, including shorter folder rows. The 300 ms navigation crossfade, fixed split layout and inactivity behavior remain intact.
+- Validation: three browser instrumentation tests passed on each of API 23 and API 29. A generated 10,000-track list accessed fewer than 300 entries on opening and fewer than 1,000 through an end jump; selection, long-press actions, scroll restoration and search through Menu return were covered. These bounds detect eager row construction, not frame-time or stutter guarantees. See [browser validation and artifacts](docs/ui-transitions.md).
+
+Scanner performance revisions implemented on 2026-11-27 and 2026-11-28:
+
+- Pass-local indexes replace repeated record lookups. The first changed track publishes immediately after its result is consumed; subsequent changes commit in batches of at most 32 tracks or at traversal checkpoints after 250 ms, plus completion. Synchronous provider calls can exceed that interval. Record and Recently added changes share transactions using the latest playlist state.
+- Unchanged records skip database writes and browser publication; directories persist only changed rows, unchanged playlist payloads avoid serialization, and snapshot versions advance only for persisted changes. The redundant refresh from player composition was removed; existing foreground refresh remains.
+- Normal scans no longer hash whole audio files. A bounded window of four metadata readers runs on IO; one coordinator applies results in discovery order, deduplicates overlapping grants and waits for all reads before reporting completion. Identical embedded pictures share one decoded/compressed cache file, published by atomic rename.
+- Reliable unchanged size/modification attributes reuse cached metadata. Missing or unreliable attributes still require metadata reads to detect tag changes, without full-file hashing. Same-size edits preserving timestamps remain a cache limitation. Existing IDs, import times, memberships, serialized records and artwork paths remain compatible; provider-ID-changing moves/renames follow the accepted limitation above.
+- Cancellation joins workers and retains completed imports. Source changes/reset reject obsolete results; interrupted traversal, disconnection and permission loss remain insufficient evidence of deletion. Scan summaries show elapsed time; local `ClocarmusScan` diagnostics report read/cache counts, unreliable attributes and stage durations without paths or tags. Concurrent worker durations overlap and are not wall time.
+- Validation: SQLite audit tests verify zero writes/metadata reads for an unchanged 513-track scan, one-record updates and directory deltas. All 27 library and 13 related onboarding/playback tests passed on each of API 23 and API 29. The revised build passed debug/release builds, compatibility checks and lint (0 errors, 61 warnings); 237 JVM tests passed and one opt-in benchmark remained skipped.
+
+Real metadata extraction and SQLite measurements from 1,470 short generated MP3/FLAC files (single emulator runs with injected directory listings and local file URIs):
+
+| Runtime | Initial import | Unchanged rescan |
+| --- | ---: | ---: |
+| API 23 | 17.552 seconds | 0.155 seconds |
+| API 29 | 17.939 seconds | 0.820 seconds |
+
+Both rescans performed zero metadata rereads and left the snapshot version unchanged. These fixtures exclude physical SD-card throughput, real SAF-provider overhead and large embedded artwork; they do not establish Symphony parity or a comparison between Android versions. Detailed contracts and the earlier synthetic database-only measurements are in [library ownership and validation](docs/compatibility-and-contracts.md#library-ownership).
+
+Release/test handoff: signed **0.1 beta, version code 10** uses the existing release certificate and is under `build/releases/0.1-beta-scanner/`, with checksum and release notes. User testing remains pending on the Android 11 phone with 1,470 FLAC/MP3 tracks totaling 22.9 GB on SD card. The reported pre-revision baseline was about two tracks per second for both initial and unchanged scans versus approximately 22 seconds in Symphony. Validate initial import, unchanged rescans, browser opening/scrolling during and after scans, and playback responsiveness on that device before claiming equivalent performance.
+
+- Implemented database/preferences integration for selected sources and per-source exclusions, progressive recursive discovery, metadata/artwork caching, coordinated cancellable incremental refresh, availability reasons, permission recovery, confirmed-missing cleanup, and in-app scan summaries. Broader provider/hardware acceptance remains pending.
+- Implemented overlapping-source deduplication by provider authority/document ID. Provider-ID-changing moves/renames now follow the accepted new-import policy; automatic content-based relocation is no longer a normal-scan requirement.
 - Add browsing, search, sorting, playlists, favorites, recent lists, and immediate membership updates.
 - Add the four-screen Artists flow with Artist-tag grouping, distinct album counts, artist-scoped tracks/albums and search, retained list state, hierarchical Back, and navigation to shared album options. Reuse the existing browser components with stable track identity rather than title-only selection when connecting real library data.
 
@@ -1120,9 +1180,19 @@ Implementation started 2026-11-12. The initial real-audio slice connects the exi
 - Hardware events, clock ticks, playback progress, and track changes do not reset the fading timer; dialog dismissal, navigation back, foreground return, and recreation start fresh without stale countdowns or animations.
 - Verify fading and browsing-return timers remain independent and static reference previews remain fully opaque.
 
+### Onboarding library scan screen acceptance
+
+- Compare both references using the supplied scan SVG, real status counts/elapsed time, scrollable failure details, and the existing bottom Lottie. Verify animation runs only during active scanning and freezes on settled errors/cancellation.
+- Slow a scan beyond ten seconds: onboarding must remain visible and responsive with no automatic exit. Successful completion enters the player once with the alphabetical queue's first track selected paused; zero-track success enters an empty player.
+- Exercise file failures, inaccessible sources, and incomplete scans. Verify error results retain successful imports and offer Rescan/Continue. Cancel/app Back while scanning must wait for repository cancellation and durable result flushing, then show “Scan cancelled”. Back on results acts as Continue.
+- Verify Continue and ten-second timeout both initialize from available imports, remain paused even with autoplay enabled, preserve existing sessions, and do not mark Recently played. Verify touch/hold resets, background suspension, and a fresh interval on return.
+- Tap Rescan during the countdown and repeatedly: cancel old timer callbacks, use the shared optimized all-source refresh, avoid overlapping passes, preserve imports, and ignore old pass completions. Unchanged retries retain scanner cache/write optimizations.
+- Kill the process during scanning and relaunch: resume the unfinished scan step, preserve saved imports, and restart through the same scanner. Ordinary background/foreground return observes an existing scan instead of duplicating it.
+- Verify setup completion is saved only at final handoff, save failures remain retryable, empty/skipped setup bypasses scanning, and ordinary startup/Settings refresh remain nonblocking.
+
 ### Post-onboarding initial track selection acceptance
 
-- Complete setup with tracks discovered out of alphabetical order. Verify the player opens while scanning continues, then receives the full available library queue in title order only after initial scan completion, with its first entry selected at 0:00 and paused.
+- Complete setup with tracks discovered out of alphabetical order. Verify onboarding remains on the scan screen until successful completion, then the player receives the full available library queue in title order, with its first entry selected at 0:00 and paused.
 - Verify the same result when the scan finishes before the player is entered. Autoplay enabled does not start the initial selection; Recently played remains unchanged until an actual qualifying playback start.
 - Select/play a track, modify the queue, or clear it before scan completion; verify delayed initialization cannot override the user's action. Existing queue/selection is preserved.
 - Finish with no folders, skip onboarding, or complete a scan with no available tracks; verify an empty paused state and no delayed selection from subsequent unrelated imports.
@@ -1132,7 +1202,7 @@ Implementation started 2026-11-12. The initial real-audio slice connects the exi
 
 - Verify Settings displays the installed app version centered below the About button.
 - Test each onboarding step, Back hierarchy, confirmed skipping, empty-folder confirmation, permission denial, folder-picker cancellation, and successful completion. Interrupt/relaunch each step: preserve committed sources/exclusions, resume the first unfinished step, and repeat only unfinished driving acknowledgement. Persist completion only after successful save.
-- Verify the three-second onboarding animation is independent of real scan completion and the splash has no artificial delay. Completion/skip never starts audio, even when autoplay was previously enabled. Selected sources/exclusions appear consistently in onboarding, Manage folders, and the repository; broad permission alone imports nothing.
+- Verify onboarding uses the new scan-gated presentation and the ordinary splash still has no artificial delay or scan dependency. Completion/skip never starts audio, even when autoplay was previously enabled. Selected sources/exclusions appear consistently in onboarding, Manage folders, and the repository; broad permission alone imports nothing.
 - Remove all libraries: confirm before changing state, keep files/empty custom playlists/appearance and onboarding completion, remove source and music references, stop/clear the queue, and reject stale scan/preparation results. Verify no deleted memberships or playback return on restart.
 - Verify immediate persisted settings, failure rollback/error, unchanged playback/screen/scroll, hidden status-bar default and full-screen onboarding, both fading/RHD defaults, all backgrounds/clock/divider choices, 12/24-hour time and fixed DD-MM-YYYY. Verify the Background redesign applies remembered presets on type selection, removes the old tabs, and reopens with the active type and preset intact.
 - Exercise autoplay off/on across manual launch, boot, and detected wake with previously playing, user-paused, naturally completed, consumed-stop, empty, unavailable, interrupted, and inconsistent-restoration states. Only enabled, previously-active, uninterrupted eligible sessions get one attempt at the saved track/position. Restored shuffle queues do not regenerate.
@@ -1213,11 +1283,14 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 
 ### Library and source management acceptance
 
+- Keep the browser regression checks: opening and fast-scrolling a large All Tracks list must compose only needed rows; preserve search, scroll, selection, long-press actions and exact playback scope through Menu/Track Options navigation. Measure actual opening/scroll frame behavior on the target phone separately from generated entry-access bounds.
+- Keep scanner regression checks: at most four outstanding metadata reads, serialized result application, no full-file audio hashing, safe empty fingerprints, shared artwork caching, unchanged-cache zero-write behavior, and cancellation/reset with pending workers and concurrent playlist edits. Measure initial and unchanged passes separately; identify providers with missing timestamps instead of assuming every rescan is metadata-free.
+
 - Import only selected recursive scopes. Verify per-source exclusions, separately selected excluded subfolders, overlapping coverage, one entry per location, and separate entries for identical copies at distinct locations. Short audio and absent Android music classification do not exclude supported files.
 - Exercise startup, reconnect, detected-change bursts, per-source and all-source manual refresh, repeated requests, queued sources, and cancellation. Imports become usable progressively, existing playback stays responsive, and refresh never autoplays. Changes during an active pass are not lost.
 - Test disconnection, revoked permission, read errors, confirmed missing files, and incomplete traversal as distinct states. None silently deletes records or memberships. Cleanup preview includes only confirmed-missing eligible files and rechecks eligibility after reconnect/return or permission changes.
 - Confirm source removal/exclusion and missing-record cleanup never delete files. Preserve records covered by another source. Removing the playing track through confirmed source removal/exclusion stops and clears selection without advancing; temporary drive loss instead pauses and preserves restoration state.
-- Verify confident moves/renames and tag edits preserve references/history; ambiguous identical-copy moves do not transfer memberships by guesswork. A moved-and-edited file may be treated as a new import. Reconnection restores retained memberships; re-import after explicit removal does not resurrect deleted memberships.
+- Verify tag edits and moves/renames preserving provider authority/document ID retain references/history. A move/rename changing that identity may import a new track without transferring memberships, even when bytes are unchanged; retain the old confirmed-missing entry until explicit cleanup. Empty fingerprints and identical physical copies never merge entries. Reconnection restores retained memberships; re-import after explicit removal does not resurrect deleted memberships.
 - Test tag/artwork fallbacks, raw-tag separation, unreadable existing files, corrupt new files, and mixed successful/failed imports. A bad file does not stop the scan; failure details and cancelled/incomplete summaries remain accurate and in-app.
 - Metadata refresh must not restart playback or reorder the active queue. New imports wait for a new queue/session snapshot. Versioned scan commits must not reintroduce records after source removal/exclusion or overwrite newer scope decisions.
 - Measure large-library scan/query/caching behavior alongside Genuine Shuffle benchmarks; verify responsive browsing/playback and no main-thread traversal, hashing, metadata reads, or bulk persistence. Validate provider-dependent change detection, permission recovery, and USB/SD behavior on physical hardware; emulator checks alone do not establish those guarantees.
@@ -1435,7 +1508,7 @@ Actual USB/SD detach/reinsert, real sleep/ignition cycles, steering-wheel/media/
 - Exact dark preset color values and missing-order tie-breakers will be fixed during design implementation.
 - Crossfade, equalizer, and guaranteed gapless playback are deferred.
 - No deadline and no numeric startup/scan-time guarantee have been agreed.
-- Initial test library is 100 tracks; there is no artificial import limit. Responsive UI and low overhead remain design goals. The full 100k-track benchmark is excluded from the agenda; performance at that scale is not an achieved claim or a pending acceptance gate.
+- The initial test library was 100 tracks; subsequent performance checks exercise a generated 10,000-track browser and 1,470 short MP3/FLAC files. These fixtures do not establish physical SD-card performance, and there is no artificial import limit. Responsive UI and low overhead remain design goals. The full 100k-track benchmark is excluded from the agenda; performance at that scale is not an achieved claim or a pending acceptance gate.
 
 ### Excluded from v1
 
@@ -1446,7 +1519,7 @@ Streaming, cloud sync, accounts, monetization, online metadata/artwork, portrait
 - The compatibility/contracts stage verifies the retained toolchain and selected Media3/Room runtime build requirements against official documentation. Android service/storage/audio behavior and modern-AVD integration still require validation; see `docs/compatibility-and-contracts.md`.
 - USB providers, persisted access, boot UI launch, steering-wheel controls, and sleep signals vary by device; some require device-specific configuration.
 - Byte-identical copies and simultaneous moves can make original file identity impossible to infer unambiguously. Never silently transfer the wrong playlist/favorite references.
-- Content reads can be expensive; tag edits change byte hashes and are not yet promised to preserve identity across simultaneous moves.
+- Full-file hashing was removed from normal scans by agreement on 2026-11-28. Moves/renames changing provider identity are not promised to preserve memberships, even without tag edits.
 - Sudden power loss can lose recent unsaved state. The agreed position checkpoint target is five seconds plus transition saves, not a guaranteed recovery bound; storage failures or fallback snapshots can increase loss. Validate persistence on representative hardware.
 - Physical screen readability, fonts/assets, codec variants, and performance need empirical validation.
 - AVD-only delivery must clearly disclose the remaining physical-device validation gap.

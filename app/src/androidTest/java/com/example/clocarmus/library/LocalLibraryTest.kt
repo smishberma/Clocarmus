@@ -7,6 +7,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.test.InstrumentationTestCase
+import androidx.activity.compose.setContent
 import com.example.clocarmus.ui.player.*
 import com.example.clocarmus.ui.startup.*
 import kotlinx.coroutines.*
@@ -28,7 +29,9 @@ class LocalLibraryTest : InstrumentationTestCase() {
             override fun openOrCreateDatabase(name: String, mode: Int, factory: android.database.sqlite.SQLiteDatabase.CursorFactory?) =
                 android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name), factory)
             override fun getSharedPreferences(name: String, mode: Int) = target.getSharedPreferences("library-test-$name", mode)
+            override fun getFilesDir() = File(target.cacheDir, "library-test-files").apply { mkdirs() }
         }
+        context.filesDir.deleteRecursively()
         context.getDatabasePath("local-library.db").delete()
         context.getSharedPreferences("onboarding", 0).edit().clear().commit()
         context.getSharedPreferences("library-metadata", 0).edit().clear().commit()
@@ -42,10 +45,11 @@ class LocalLibraryTest : InstrumentationTestCase() {
         runBlocking { repository.close() }
         context.getDatabasePath("local-library.db").delete()
         context.getSharedPreferences("onboarding", 0).edit().clear().commit()
+        context.filesDir.deleteRecursively()
         super.tearDown()
     }
-    private fun awaitIdle(condition: (LibrarySnapshot) -> Boolean = { true }) = runBlocking {
-        withTimeout(15000) {
+    private fun awaitIdle(timeoutMillis: Long = 15000, condition: (LibrarySnapshot) -> Boolean = { true }) = runBlocking {
+        withTimeout(timeoutMillis) {
             while (true) {
                 val snapshot = repository.state.value
                 if (snapshot.ready && !snapshot.summary.running && condition(snapshot)) break
@@ -57,6 +61,197 @@ class LocalLibraryTest : InstrumentationTestCase() {
         val queries = access.queries
         repository.refresh()
         awaitIdle { access.queries > queries }
+    }
+
+    fun testOnboardingScreenWaitsBeyondTimeoutCancelsAndRetriesToSuccess() {
+        access.modified++
+        access.slow = true
+        val completions = java.util.concurrent.atomic.AtomicInteger()
+        val activity = showOnboardingScan { completions.incrementAndGet() }
+        try {
+            awaitScanText("Scanning music…")
+            Thread.sleep(10_500)
+            assertEquals(0, completions.get())
+            clickScanText("CANCEL")
+            awaitScanText("Scan cancelled")
+            assertEquals(0, completions.get())
+            clickScanText("RESCAN")
+            awaitScanText("Scanning music…")
+            access.slow = false
+            runBlocking { withTimeout(10000) { while (completions.get() == 0) delay(20) } }
+            assertEquals(1, completions.get())
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    fun testOnboardingCancelledContinueUsesDurableImports() {
+        access.modified++
+        access.slow = true
+        val completions = java.util.concurrent.atomic.AtomicInteger()
+        var imported = 0
+        val activity = showOnboardingScan { records -> imported = records.size; completions.incrementAndGet() }
+        try {
+            awaitScanText("Scanning music…")
+            clickScanText("CANCEL")
+            awaitScanText("Scan cancelled")
+            clickScanText("CONTINUE")
+            runBlocking { withTimeout(5000) { while (completions.get() == 0) delay(20) } }
+            assertEquals(1, completions.get())
+            assertEquals(1, imported)
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
+    private fun showOnboardingScan(onFinish: (List<LibraryRecord>) -> Unit): com.example.clocarmus.MainActivity {
+        val activity = instrumentation.startActivitySync(android.content.Intent(instrumentation.targetContext,
+            com.example.clocarmus.MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("reference_preview", true).putExtra("welcome_preview", "scan")) as com.example.clocarmus.MainActivity
+        instrumentation.runOnMainSync {
+            activity.setContent {
+                com.example.clocarmus.ui.theme.ClocarmusTheme {
+                    WelcomeScanGate(false, null, repository) { onFinish(it) }
+                }
+            }
+        }
+        return activity
+    }
+
+    private fun scanNode(text: String): android.view.accessibility.AccessibilityNodeInfo? {
+        fun find(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
+            if (node.text?.toString() == text) return node
+            for (index in 0 until node.childCount) node.getChild(index)?.let { child -> find(child)?.let { return it } }
+            return null
+        }
+        return instrumentation.uiAutomation.rootInActiveWindow?.let(::find)
+    }
+
+    private fun awaitScanText(text: String) {
+        repeat(100) { if (scanNode(text) != null) return; Thread.sleep(50) }
+        fail("Missing onboarding text: $text")
+    }
+
+    private fun clickScanText(text: String) {
+        awaitScanText(text)
+        var node = scanNode(text)
+        while (node != null && !node.isClickable) node = node.parent
+        assertTrue("Action must be clickable: $text", node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)
+    }
+
+    fun testOnboardingPassSurvivesReattachmentAndRetrySettlesCancellation() {
+        access.modified++
+        access.slow = true
+        val pass = repository.onboardingScan()
+        runBlocking { withTimeout(5000) { while (!repository.state.value.summary.running) delay(10) } }
+        assertEquals(pass, repository.onboardingScan())
+        repository.cancel()
+        awaitIdle { it.summary.passId >= pass }
+        assertTrue(repository.state.value.summary.cancelled)
+        assertTrue(repository.state.value.summary.incomplete)
+        assertEquals(1, repository.state.value.records.size)
+        assertEquals(pass, repository.onboardingScan())
+        access.slow = false
+        val retry = repository.onboardingScan(retry = true)
+        assertTrue(retry > pass)
+        awaitIdle { it.summary.passId >= retry }
+        assertFalse(repository.state.value.summary.cancelled)
+        assertFalse(repository.state.value.summary.incomplete)
+        assertEquals(1, repository.state.value.records.size)
+    }
+
+    fun testMetadataOnlyIdentityWithMissingProviderTimestampsNeverGuessesMoves() {
+        val original = repository.state.value.records.single()
+        runBlocking { repository.editPlaylists { it.add(FAVORITES, original.id, 10) } }
+        access.fingerprints = false
+        access.modified = 0
+        access.extraFiles = 8
+        refresh()
+        assertEquals(9, repository.state.value.records.size)
+        assertEquals(9, repository.state.value.records.map { it.id }.toSet().size)
+        assertEquals(original.id, repository.state.value.records.single { it.filename == "song.wav" }.id)
+        val cached = repository.state.value
+        val reads = access.reads
+        refresh()
+        // Unknown timestamps cannot establish unchanged content, but rereading tags
+        // must not hash files, merge empty fingerprints or rewrite unchanged rows.
+        assertEquals(reads + 9, access.reads)
+        assertEquals(cached.version, repository.state.value.version)
+        access.file = "moved"
+        refresh()
+        val moved = repository.state.value.records.single { it.filename == "moved.wav" }
+        assertFalse(original.id == moved.id)
+        assertEquals(Availability.MISSING, repository.state.value.byId[original.id]!!.availability)
+        assertTrue(repository.state.value.playlists.contains(FAVORITES, original.id))
+        assertFalse(repository.state.value.playlists.contains(FAVORITES, moved.id))
+    }
+
+    fun testSharedArtworkIsWrittenOnceAndCancelledWorkLeavesNoPartialFile() = runBlocking {
+        val bitmap = android.graphics.Bitmap.createBitmap(1200, 1200, android.graphics.Bitmap.Config.ARGB_8888)
+        val bytes = java.io.ByteArrayOutputStream().use { output ->
+            bitmap.eraseColor(android.graphics.Color.BLUE)
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+            output.toByteArray()
+        }
+        bitmap.recycle()
+        val paths = (0 until 16).map {
+            async(Dispatchers.IO) { cacheEmbeddedArtwork(context, bytes) { } }
+        }.awaitAll()
+        assertEquals(1, paths.toSet().size)
+        val file = File(paths.first()!!)
+        val decoded = android.graphics.BitmapFactory.decodeFile(file.path)
+        assertTrue(maxOf(decoded.width, decoded.height) <= 768)
+        decoded.recycle()
+        assertTrue(file.setLastModified(10000))
+        assertEquals(file.path, cacheEmbeddedArtwork(context, bytes) { })
+        assertEquals(10000L, file.lastModified())
+        file.delete()
+        var checks = 0
+        try {
+            cacheEmbeddedArtwork(context, bytes) { if (++checks == 4) throw CancellationException("Test cancellation before rename") }
+            fail("Expected cancellation")
+        } catch (_: CancellationException) { }
+        assertTrue(File(context.filesDir, "artwork").listFiles().orEmpty().isEmpty())
+        Unit
+    }
+
+    fun testRealMetadata1470TrackColdAndWarmScan() {
+        runBlocking { repository.close() }
+        context.getDatabasePath("local-library.db").delete()
+        val corpus = File(context.filesDir, "scan-corpus").apply { mkdirs() }
+        val fixtures = listOf("id3-recording-release.mp3", "full-release-date.flac")
+            .map { name -> instrumentation.context.assets.open(name).use { it.readBytes() } }
+        val files = (0 until 1470).map { index ->
+            File(corpus, "track-$index.${if (index % 2 == 0) "mp3" else "flac"}").apply { writeBytes(fixtures[index % 2]) }
+        }
+        val byName = files.associateBy { it.name }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val queries = java.util.concurrent.atomic.AtomicInteger()
+        val documents = object : DocumentAccess {
+            override fun children(tree: Uri, id: String): MatrixCursor {
+                queries.incrementAndGet()
+                return MatrixCursor(arrayOf("id", "name", "mime", "size", "modified")).apply {
+                    files.forEachIndexed { index, file ->
+                        addRow(arrayOf("track-$index", file.name, "audio/${file.extension}", file.length(), 1L))
+                    }
+                }
+            }
+            override suspend fun audio(document: AudioDocument, id: String) = audio(document, id, ScanTimings())
+            override suspend fun audio(document: AudioDocument, id: String, timings: ScanTimings): Pair<TrackMenuEntry, String> {
+                reads.incrementAndGet()
+                return readAudio(context, document.copy(uri = Uri.fromFile(byName.getValue(document.name))), id, timings)
+            }
+        }
+        repository = LocalLibrary(context, documents)
+        awaitIdle(timeoutMillis = 90000) { repository.completedScan.value != null }
+        val imported = repository.state.value
+        assertEquals(1470, imported.records.size)
+        assertEquals(1470, reads.get())
+        assertEquals(1470, imported.playlists.imported.size)
+        assertTrue(imported.records.all { it.fingerprint.isEmpty() && it.track.year in setOf("2004", "2007") })
+        val previousQueries = queries.get()
+        repository.refresh()
+        awaitIdle { queries.get() > previousQueries }
+        assertEquals(1470, reads.get())
+        assertEquals(imported.version, repository.state.value.version)
+        android.util.Log.i("ScannerPerformance", "1470 real MP3/FLAC metadata reads (short generated fixtures, local files): cold=${imported.summary.elapsedMillis}ms warm=${repository.state.value.summary.elapsedMillis}ms")
     }
     fun testBatchedImportAndUnchangedRefreshAvoidDatabaseWrites() {
         startWriteAudit()
@@ -335,7 +530,7 @@ class LocalLibraryTest : InstrumentationTestCase() {
         assertEquals("Unknown artist", track.artist)
         assertEquals("Unknown album", track.album)
         assertTrue(track.tags!!.artists.isEmpty())
-        assertEquals(64, hash.length)
+        assertEquals("", hash)
         file.delete()
         Unit
     }
@@ -457,8 +652,7 @@ class LocalLibraryTest : InstrumentationTestCase() {
                 assertEquals(asset, date, track.tags!!.releaseDate)
                 assertEquals(asset, date?.take(4), track.tags.fields().toMap()["Year"])
                 assertEquals(asset, date?.take(4), releaseYear(track.year, track.tags.releaseDate))
-                assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(before)
-                    .joinToString("") { "%02x".format(it) }, fingerprint)
+                assertEquals("Metadata import must not hash audio payloads", "", fingerprint)
                 assertTrue(before.contentEquals(file.readBytes()))
             } finally { file.delete() }
         }
@@ -506,7 +700,8 @@ class LocalLibraryTest : InstrumentationTestCase() {
         @Volatile var accessLost = false
         @Volatile var slow = false
         @Volatile var started = false
-        @Volatile var reads = 0
+        private val readCounter = java.util.concurrent.atomic.AtomicInteger()
+        val reads get() = readCounter.get()
         @Volatile var nested = false
         @Volatile var year: String? = null
         @Volatile var queries = 0
@@ -517,6 +712,8 @@ class LocalLibraryTest : InstrumentationTestCase() {
         @Volatile var blocked = false
         @Volatile var loading = false
         @Volatile var duplicateContent = false
+        @Volatile var fingerprints = true
+        @Volatile var modified = 1L
         override fun children(tree: Uri, id: String): MatrixCursor {
             queries++
             if (accessLost) throw SecurityException("Simulated persisted grant loss")
@@ -529,25 +726,31 @@ class LocalLibraryTest : InstrumentationTestCase() {
                     repeat(emptyFolders) { addRow(arrayOf<Any>("empty-$it", "Empty $it", DocumentsContract.Document.MIME_TYPE_DIR, 0, 1)) }
                     repeat(extraFiles) {
                         val name = "extra-$it"
-                        addRow(arrayOf<Any>(name, "$name.wav", "audio/wav", 100, if (name == changedFile) 2 else 1))
+                        addRow(arrayOf<Any>(name, "$name.wav", "audio/wav", 100, if (name == changedFile) modified + 1 else modified))
                     }
                 }
                 if (nested && id == "music") {
                     addRow(arrayOf<Any>("sub", "Sub", DocumentsContract.Document.MIME_TYPE_DIR, 0, 1))
                     addRow(arrayOf<Any>("empty", "Empty", DocumentsContract.Document.MIME_TYPE_DIR, 0, 1))
-                } else if (id != "empty") file?.let { addRow(arrayOf<Any>(it, "$it.wav", "audio/wav", 100, 1)) }
+                } else if (id != "empty") file?.let { addRow(arrayOf<Any>(it, "$it.wav", "audio/wav", 100, modified)) }
             }
         }
         override suspend fun audio(document: AudioDocument, id: String): Pair<TrackMenuEntry, String> {
-            reads++
+            readCounter.incrementAndGet()
             started = true
-            if (document.name == "$blockFile.wav") {
+            val blockedFrom = blockFile?.removePrefix("extra-")?.toIntOrNull()
+            val extraIndex = document.name.removePrefix("extra-").removeSuffix(".wav").toIntOrNull()
+            if (document.name == "$blockFile.wav" || (blockedFrom != null && extraIndex != null && extraIndex >= blockedFrom)) {
                 blocked = true
                 while (blockFile != null) delay(10)
             }
             while (slow) delay(10)
             return TrackMenuEntry(document.name, "Unknown artist", "Unknown album", year = year, id = id,
-                tags = TrackTags(releaseDate = year)) to if (document.name.startsWith("extra-") && !duplicateContent) "${document.name}:${document.modified}" else "unique-content"
+                tags = TrackTags(releaseDate = year)) to when {
+                    !fingerprints -> ""
+                    document.name.startsWith("extra-") && !duplicateContent -> "${document.name}:${document.modified}"
+                    else -> "unique-content"
+                }
         }
     }
 }
