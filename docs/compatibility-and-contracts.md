@@ -80,13 +80,27 @@ focusable Android popup can briefly reveal system bars during focus transfer.
 
 Only selected SAF trees are traversed. Location identity is provider authority plus the opaque document ID; tree-qualified URIs remain the access handles. This deduplicates overlapping grants from the same provider. Providers exposing the same physical file through unrelated authorities/IDs cannot be confidently deduplicated by this rule. Content equality alone never merges physical copies.
 
-The scanner caches size/last-modified/fingerprint evidence. Providers with absent attributes are reread. Same-size edits that preserve a provider's reported timestamp can escape this cache; manual rescan currently follows the same incremental policy. Provider change notifications, storage broadcasts and foreground returns request refresh. Requests are coalesced, with changes arriving during a pass retained for a follow-up. Notifications are provider-dependent, so manual source/all-source refresh remains available.
+The scanner caches size/last-modified evidence. Providers with absent attributes have metadata reread, without full-file hashing. Same-size edits that preserve a provider's reported timestamp can escape this cache; manual rescan currently follows the same incremental policy. Provider change notifications, storage broadcasts and foreground returns request refresh. Requests are coalesced, with changes arriving during a pass retained for a follow-up. Notifications are provider-dependent, so manual source/all-source refresh remains available.
+
+The scanner uses a bounded window of four concurrent metadata readers on IO. Results are consumed in discovery order by one repository owner; workers never mutate records or playlists. Overlapping grants wait for an outstanding read of the same physical location before reusing it. Completion is published only after all reads are consumed. Cancellation joins workers and retains successfully completed results; reset/configuration generations still reject obsolete writes. Embedded pictures are hashed independently of audio content, decoded/compressed once per distinct picture, and atomically renamed into the artwork cache. Existing artwork paths remain valid.
+
+Scan summaries include elapsed time. The local `ClocarmusScan` log records wall time, metadata read/cache counts, unreliable provider attribute counts, and query/open/date-fallback/artwork/commit/publication durations without paths or tags. Worker durations overlap and must not be added to estimate wall time. These measurements distinguish provider enumeration, metadata extraction and database costs on a particular device.
+
+Scanning uses pass-local indexes for physical locations, stable IDs, directories and relocation fingerprints. Unchanged records skip writes and browser publication; snapshot versions advance only for persisted changes, not merely because a scan finished. Directory persistence updates/deletes only changed rows. Unchanged playlist payloads are retained without serialization. The schema and serialized model formats remain unchanged.
+
+The first changed track is committed/published immediately. Subsequent changes flush in batches of at most 32 distinct tracks, or at traversal checkpoints after 250 ms since the previous flush, then at completion. Provider/metadata calls can exceed that interval. Each batch atomically saves records and Recently added membership using the latest playlist state, preserving edits made while scanning. Cancellation and orderly repository close flush successfully read records; configuration/reset invalidation discards obsolete batches. Published records are durable. Abrupt process termination can require rereading the unpublished batch. Potential relocations still wait for complete absence evidence. The player uses its existing foreground refresh rather than also requesting another scan from composition.
+
+Scanner regression validation (2026-11-27): all 24 library tests plus 13 related onboarding/playback tests pass on API 23 and API 29 emulators. SQLite audit triggers verify that a 512-track import writes each new record once, an unchanged 513-track rescan performs zero database writes/metadata reads, a single changed file rewrites only its record, and directory changes write only affected rows. Cancellation with a concurrent playlist edit, reset during a pending batch, transaction rollback, loading cursors, and ambiguous copies through overlapping grants are covered alongside existing identity/recovery tests. The synthetic import used 17 transactions on both runtimes. API 23 measured 409 ms for import and 62 ms for unchanged refresh; API 29 measured 1,925 ms and 453 ms respectively. These are single emulator runs with fake provider/metadata responses and real SQLite, not audio extraction or physical USB/SD benchmarks, nor an Android-version comparison. Logs are under `build/validation/scanner-performance/`.
+
+Scanner revision validation (2026-11-28): all 27 library tests and 13 related onboarding/playback tests pass on each of API 23 and API 29 emulators. New coverage exercises bounded read concurrency and cancellation, missing provider timestamps with empty fingerprints, separate identities after moves, and shared/atomic artwork caching. A 1,470-file corpus of short generated MP3/FLAC clips uses real platform metadata extraction and SQLite with injected directory listings/local file URIs. Initial import measured 17,552 ms (API 23) and 17,939 ms (API 29); unchanged refresh measured 155 ms and 820 ms, with zero metadata rereads and no snapshot-version change. These single-run local-file measurements exclude physical SD-card throughput, real SAF provider overhead and large embedded artwork; they do not establish Symphony parity or an Android-version comparison. The Android 11 phone was unavailable for adb testing. Logs are under `build/validation/scanner-performance-2026-11-28/`.
 
 ## Absence, identity and reset
 
 Completed imports survive cancellation. Only a successfully completed traversal of every known covering source can confirm absence. Incomplete directory results, permission loss and disconnection are not deletion evidence. Known unreadable audio keeps cached tags and its identity. Cleanup previews only confirmed-missing entries and rechecks provider absence at confirmation. Source removal/exclusions delete records and memberships only when no retained indexed source covers them; files are never modified.
 
-Full-file SHA-256 provides relocation evidence. A move inherits an old identity only if the old location is confirmed missing and exactly one old record and one newly discovered location share the fingerprint. Ambiguous copies import separately. Potential relocations wait until reconciliation; other first imports publish progressively. Moving and editing together can prevent matching.
+As agreed on 2026-11-28, normal scans no longer compute full-file SHA-256 fingerprints. Existing tracks retain their IDs, import times and memberships at the same provider authority/document ID. A move or rename changing that identity imports a new record; the old record and its memberships remain unavailable until explicitly cleaned up. No title/size/partial-hash heuristic transfers references. This tradeoff prioritizes fast SD-card scans over automatic relocation matching.
+
+The serialized fingerprint field is retained for backward decoding; new reads store an empty string, which never counts as relocation evidence. Cached legacy fingerprints do not trigger background hashing or a metadata-reader-version upgrade. The reconciliation helper still supports unambiguous, nonempty evidence if supplied, but production metadata reads no longer generate it. Separate physical copies stay separate.
 
 Source configuration changes invalidate outstanding scanner writes. The existing pending-reset journal also resets the database, increments the scan generation, cancels in-flight work and clears directories/memberships before startup restoration. Temporary unavailability pauses shell transport without requesting resume. Confirmed removal of the selected record clears the shell selection.
 
@@ -98,7 +112,7 @@ Platform metadata currently provides title, artist, album, album artist, release
 
 Track info resolves File path from the opened read-only descriptor via `/proc/self/fd` on IO. It shows the absolute filesystem path when available, otherwise the stored SAF URI (including disconnected sources and pipe-backed providers). Document IDs remain opaque and playback continues using SAF URIs; no additional storage permission or persisted format is introduced.
 
-The initial implementation materializes library records and browser collections in memory, publishes after each import, and retains full playlist payloads. Paging, bounded batches, query/search indexes, artwork garbage collection and large-library benchmarks remain necessary before claiming scale. Filesystem/provider calls are cooperatively cancellable between operations; a provider blocked inside a synchronous call may delay cancellation. A source replacement and overlapping-grant configuration change before the alternate source has ever been scanned still needs broader reconciliation validation.
+The implementation materializes library records and browser collections in memory and retains full playlist payloads. Bounded scan batches reduce transaction and snapshot costs, but paging, query/search indexes, artwork garbage collection and large-library benchmarks remain necessary before claiming scale. New/changed files use platform metadata extraction with up to four concurrent readers; no full audio stream is hashed. Providers without reliable timestamps still require metadata reads on refresh. Filesystem/provider calls are cooperatively cancellable between operations; a provider blocked inside a synchronous call may delay cancellation. A source replacement and overlapping-grant configuration change before the alternate source has ever been scanned still needs broader reconciliation validation.
 
 Minimum-API automated tests and sample-file UI checks do not establish modern-Android, removable-drive or physical-head-unit compatibility. The planned 100-track mixed-format acceptance run is still required.
 
@@ -205,8 +219,10 @@ remain unvalidated. See [Genuine Shuffle](genuine-shuffle.md).
 ## Post-onboarding initial selection (2026-11-24)
 
 Successful, non-skipped setup with selected folders arms one process-owned initial
-selection. Discovery starts during the loading animation and does not delay player
-entry. Cached database readiness and incremental scan records do not count as a
+selection. Onboarding now waits on the scan step until a pass settles; success enters
+the player immediately, while errors/cancellation offer Rescan and Continue. Continue
+passes the available durable records from that result directly to initial selection,
+so a prior attempt cannot supply an older partial snapshot. Cached database readiness and incremental scan records do not count as a
 finished scan. A terminal scan for the setup folders/exclusions supplies the full
 available-track snapshot, sorted by title using the existing case-insensitive
 browser ordering. The first occurrence is selected at 0:00 with Shuffle off and
@@ -255,3 +271,33 @@ Returning never starts audio. Each asset rotates 90 degrees clockwise and scales
 2000 × 1236 reference canvas (including the source’s end padding), independently of pane placement or RHD. It performs no
 audio analysis and adds no permissions or dependencies. Physical head-unit validation
 remains separate from emulator UI checks.
+
+## Onboarding scan presentation (2026-11-28)
+
+The persisted `Loading` step remains compatible with existing preferences and now
+hosts the scan panel. Process-owned pass IDs bind it to the serialized LocalLibrary
+scanner; Activity recreation observes the same attempt, while a fresh process
+restarts the unfinished step through the normal cached scanner. No database or
+playback checkpoint format changes are required. Cancel requests do not settle the
+UI until pending metadata readers and durable writes have finished. Successful
+imports survive cancellation and retries. Ordinary startup and Settings refresh
+remain nonblocking.
+
+Errors, incomplete scans and explicit cancellation retain the result panel, freeze
+the bottom Lottie, and expose scrollable failure details, Rescan and Continue.
+Only settled results have a ten-second inactivity return, using the shared browsing
+timer with a shorter interval. Touches restart it, holds suspend it, backgrounding
+suspends it, and foreground return starts a full interval. Rescan disarms it before
+requesting work. Completion-save failures show a retryable dialog and suspend the
+timer. Confirmed skip or empty-folder setup bypasses scanning. The completion
+preference is saved on IO only at the final handoff, and playback remains paused.
+
+Validation: debug/instrumentation builds, lint (zero errors, 61 warnings), and
+compatibility verification pass. Host tests: 239 passed, one skipped. All 41
+library/onboarding playback checks pass on API 23 and API 29; three final UI/handoff
+checks also pass on both. Coverage includes active scans exceeding ten seconds,
+settled cancellation, retained imports, retry and paused partial-library selection.
+The shared ten-second timer has host coverage for holds, background return and retry
+invalidation. Both references were compared on API 23. Logs are under
+`build/validation/onboarding-scan-2026-11-28/`; physical head-unit/provider and
+process-kill/power-loss acceptance remain pending.

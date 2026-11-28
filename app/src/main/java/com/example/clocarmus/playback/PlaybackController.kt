@@ -45,7 +45,7 @@ internal class PlaybackController(
     }
 
     /** A process-only, one-shot handoff from successful setup; never an autoplay request. */
-    fun initializeAfterOnboarding(configuration: OnboardingState) {
+    fun initializeAfterOnboarding(configuration: OnboardingState, settledRecords: List<com.example.clocarmus.library.LibraryRecord>? = null) {
         if (initialSelectionRequested) return
         initialSelectionRequested = true
         if (initialSelectionCancelled || configuration.initialSelectionSkipped || configuration.folders.isEmpty()) return
@@ -54,15 +54,18 @@ internal class PlaybackController(
             if (restoredSession || queue.entries.isNotEmpty() || queue.current != null || playing) return@launch
             fun matches(other: OnboardingState) = !other.resetPending &&
                 other.folders == configuration.folders && other.exclusions == configuration.exclusions
-            val (scan, currentConfiguration) = combine(library.completedScan, library.sourceConfiguration) { scan, current ->
-                scan to current
-            }.first { (scan, current) ->
-                current != null && (!matches(current) || (scan != null && matches(scan.configuration)))
+            val records = settledRecords ?: run {
+                val (scan, currentConfiguration) = combine(library.completedScan, library.sourceConfiguration) { scan, current ->
+                    scan to current
+                }.first { (scan, current) ->
+                    current != null && (!matches(current) || (scan != null && matches(scan.configuration)))
+                }
+                if (currentConfiguration == null || !matches(currentConfiguration) || scan == null) return@launch
+                scan.records
             }
-            if (currentConfiguration == null || !matches(currentConfiguration) || scan == null) return@launch
             // Sorting belongs off the owning/UI thread; any intervening command cancels this job.
             val ids = withContext(Dispatchers.Default) {
-                scan.records.filter { it.availability == Availability.AVAILABLE }
+                records.filter { it.availability == Availability.AVAILABLE }
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.track.title })
                     .map { it.id }
             }

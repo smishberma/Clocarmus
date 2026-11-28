@@ -166,6 +166,18 @@ class PlaybackTest : InstrumentationTestCase() {
         assertFalse(controller.playingState.value)
     }
 
+    fun testOnboardingSettledPartialRecordsBypassEarlierCompletionAndStayPaused() {
+        val configuration = holdInitialScan()
+        val records = library.state.value.records.takeLast(1)
+        main { controller.initializeAfterOnboarding(configuration, records) }
+        await { controller.queueState.value.entries.size == 1 }
+        assertEquals(records.single().id, controller.queueState.value.current!!.trackId)
+        assertFalse(controller.playingState.value)
+        assertEquals(0, openedAudio)
+        assertTrue(library.state.value.playlists.played.isEmpty())
+        scanGate!!.countDown()
+    }
+
     fun testOnboardingWaitsForScanThenSelectsPaused() {
         val configuration = holdInitialScan()
         main { controller.initializeAfterOnboarding(configuration) }

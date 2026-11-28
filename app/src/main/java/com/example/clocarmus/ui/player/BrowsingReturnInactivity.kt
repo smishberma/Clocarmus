@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 
 /** A selection arms the return; ordinary interaction can reset it but never rearm a cancellation. */
 @Stable
-internal class BrowsingReturnInactivity(private val scope: CoroutineScope, private val onReturn: () -> Unit) {
+internal class BrowsingReturnInactivity(private val scope: CoroutineScope, private val timeoutMillis: Long = 15_000, private val onReturn: () -> Unit) {
     private var active = false
     private var armed = false
     private var fingerDown = false
@@ -74,7 +74,7 @@ internal class BrowsingReturnInactivity(private val scope: CoroutineScope, priva
         countdown = null
         if (active && armed && !fingerDown && !scrolling && !suspended) {
             countdown = scope.launch {
-                delay(15_000)
+                delay(timeoutMillis)
                 armed = false
                 countdown = null
                 onReturn()
@@ -88,11 +88,12 @@ internal fun rememberBrowsingReturnInactivity(
     browsing: Boolean,
     suspended: Boolean,
     pointers: SliderPointers? = null,
+    timeoutMillis: Long = 15_000,
     onReturn: () -> Unit
 ): BrowsingReturnInactivity {
     val scope = rememberCoroutineScope()
     val latestReturn by rememberUpdatedState(onReturn)
-    val inactivity = remember(scope) { BrowsingReturnInactivity(scope) { latestReturn() } }
+    val inactivity = remember(scope, timeoutMillis) { BrowsingReturnInactivity(scope, timeoutMillis) { latestReturn() } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, browsing, suspended, inactivity) {
         if (!browsing) inactivity.cancel()
