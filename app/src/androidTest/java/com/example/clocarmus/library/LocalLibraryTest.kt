@@ -35,6 +35,7 @@ class LocalLibraryTest : InstrumentationTestCase() {
         context.getDatabasePath("local-library.db").delete()
         context.getSharedPreferences("onboarding", 0).edit().clear().commit()
         context.getSharedPreferences("library-metadata", 0).edit().clear().commit()
+        context.getSharedPreferences("library-scan-diagnostics", 0).edit().clear().commit()
         access = FakeDocuments()
         saveOnboarding(context.getSharedPreferences("onboarding", 0), OnboardingState(completed = true,
             folders = listOf(OnboardingFolder(source, "Music", "Test music"))))
@@ -46,6 +47,7 @@ class LocalLibraryTest : InstrumentationTestCase() {
         context.getDatabasePath("local-library.db").delete()
         context.getSharedPreferences("onboarding", 0).edit().clear().commit()
         context.filesDir.deleteRecursively()
+        context.getSharedPreferences("library-scan-diagnostics", 0).edit().clear().commit()
         super.tearDown()
     }
     private fun awaitIdle(timeoutMillis: Long = 15000, condition: (LibrarySnapshot) -> Boolean = { true }) = runBlocking {
@@ -61,6 +63,55 @@ class LocalLibraryTest : InstrumentationTestCase() {
         val queries = access.queries
         repository.refresh()
         awaitIdle { access.queries > queries }
+    }
+
+    fun testImportDiagnosticsSurviveCachedRefreshRestartAndLaterImports() {
+        val first = repository.diagnostics.value.firstImport!!
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        assertTrue(first.text.startsWith("Clocarmus ${installed.versionName} (${installed.versionCode})\n"))
+        assertTrue(first.text.contains("added=1"))
+        assertTrue(first.text.contains("STARTUP"))
+        repository.refresh(trigger = ScanTrigger.FOREGROUND)
+        awaitIdle { repository.diagnostics.value.latestScan?.id != first.id }
+        val cached = repository.diagnostics.value.latestScan!!
+        assertTrue(cached.text.contains("FOREGROUND"))
+        assertTrue(cached.text.contains("reads=0 cached=1"))
+        assertEquals(first, repository.diagnostics.value.firstImport)
+        assertEquals(first, repository.diagnostics.value.latestImport)
+        runBlocking { repository.close() }
+        repository = LocalLibrary(context, access)
+        awaitIdle { repository.diagnostics.value.latestScan?.id != cached.id }
+        assertEquals(first, repository.diagnostics.value.firstImport)
+        assertTrue(repository.diagnostics.value.exportText().contains(first.text))
+        access.extraFiles = 3
+        refresh()
+        val latestImport = repository.diagnostics.value.latestImport!!
+        assertEquals(3, latestImport.added)
+        assertEquals(first, repository.diagnostics.value.firstImport)
+        refresh()
+        assertEquals(latestImport, repository.diagnostics.value.latestImport)
+        runBlocking { repository.reset() }
+        assertEquals(ScanDiagnosticHistory(), repository.diagnostics.value)
+        assertEquals(ScanDiagnosticHistory(), ScanDiagnosticStore(context.getSharedPreferences("library-scan-diagnostics", 0)).load())
+    }
+
+    fun testCoalescedScanTriggersDescribeFollowupRatherThanActivePass() = runBlocking {
+        access.modified++
+        access.slow = true
+        val reads = access.reads
+        repository.refresh(trigger = ScanTrigger.MANUAL)
+        withTimeout(5000) { while (access.reads == reads) delay(10) }
+        repository.refresh(trigger = ScanTrigger.FOREGROUND)
+        repository.refresh(trigger = ScanTrigger.PROVIDER)
+        access.slow = false
+        awaitIdle {
+            val text = repository.diagnostics.value.latestScan?.text.orEmpty()
+            text.contains("FOREGROUND") && text.contains("PROVIDER")
+        }
+        val text = repository.diagnostics.value.latestScan!!.text
+        assertFalse(text.contains("MANUAL"))
+        assertTrue(text.contains("reads=0 cached=1"))
+        Unit
     }
 
     fun testOnboardingScreenWaitsBeyondTimeoutCancelsAndRetriesToSuccess() {
@@ -101,6 +152,13 @@ class LocalLibraryTest : InstrumentationTestCase() {
     }
 
     private fun showOnboardingScan(onFinish: (List<LibraryRecord>) -> Unit): com.example.clocarmus.MainActivity {
+        // Register automation before creating the Compose view, and include all
+        // relevant nodes/windows when inspecting failures.
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+                android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         val activity = instrumentation.startActivitySync(android.content.Intent(instrumentation.targetContext,
             com.example.clocarmus.MainActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -126,7 +184,11 @@ class LocalLibraryTest : InstrumentationTestCase() {
 
     private fun awaitScanText(text: String) {
         repeat(100) { if (scanNode(text) != null) return; Thread.sleep(50) }
-        fail("Missing onboarding text: $text")
+        fun labels(node: android.view.accessibility.AccessibilityNodeInfo): List<String> =
+            listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) +
+                (0 until node.childCount).flatMap { node.getChild(it)?.let(::labels).orEmpty() }
+        fail("Missing onboarding text: $text; visible semantics: " +
+            instrumentation.uiAutomation.rootInActiveWindow?.let(::labels).orEmpty())
     }
 
     private fun clickScanText(text: String) {
@@ -315,6 +377,9 @@ class LocalLibraryTest : InstrumentationTestCase() {
         repository.cancel()
         awaitIdle { it.summary.incomplete && it.records.size == 6 }
         assertEquals(5, repository.state.value.summary.added)
+        val retainedImport = repository.diagnostics.value.latestImport!!
+        assertEquals(5, retainedImport.added)
+        assertTrue(retainedImport.text.contains("cancelled=true"))
         assertTrue(repository.state.value.playlists.contains(FAVORITES, original.id))
         runBlocking { repository.close() }
         access.fail = true
@@ -322,6 +387,7 @@ class LocalLibraryTest : InstrumentationTestCase() {
         awaitIdle { repository.completedScan.value != null }
         assertEquals(6, repository.state.value.records.size)
         assertEquals(6, repository.state.value.playlists.imported.size)
+        assertEquals(retainedImport, repository.diagnostics.value.latestImport)
         assertTrue(repository.state.value.playlists.contains(FAVORITES, original.id))
     }
 
@@ -337,6 +403,7 @@ class LocalLibraryTest : InstrumentationTestCase() {
         awaitIdle()
         assertTrue(repository.state.value.records.isEmpty())
         assertTrue(repository.state.value.playlists.imported.isEmpty())
+        assertEquals(ScanDiagnosticHistory(), repository.diagnostics.value)
     }
 
     fun testLoadingCursorNeverConfirmsAbsence() {

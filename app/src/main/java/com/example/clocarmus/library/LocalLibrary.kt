@@ -33,6 +33,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
     private val requestLock = Any()
     private val dirtySources = mutableSetOf<String>()
     private var allRequested = false
+    private val dirtyTriggers = linkedSetOf<ScanTrigger>()
     private var scanJob: Job? = null
     private var nextPassId = 0L
     private var onboardingPassId: Long? = null
@@ -41,6 +42,9 @@ internal class LocalLibrary(private val context: Context, private val documents:
     private var configuration = OnboardingState()
     private val mutable = MutableStateFlow(LibrarySnapshot())
     val state = mutable.asStateFlow()
+    private val diagnosticStore = ScanDiagnosticStore(context.getSharedPreferences("library-scan-diagnostics", 0))
+    private val mutableDiagnostics = MutableStateFlow(ScanDiagnosticHistory())
+    val diagnostics = mutableDiagnostics.asStateFlow()
     // Retain the first terminal snapshot per configuration, even if later refreshes finish
     // before the startup consumer runs. Cached readiness and incremental records are not completion.
     internal data class CompletedScan(val configuration: OnboardingState, val records: List<LibraryRecord>)
@@ -63,11 +67,11 @@ internal class LocalLibrary(private val context: Context, private val documents:
                     scanJob?.cancel()
                 }
             }
-            refresh()
+            refresh(trigger = ScanTrigger.CONFIGURATION)
         }
     }
 
-    private val storageReceiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, intent: Intent?) { refresh() } }
+    private val storageReceiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, intent: Intent?) { refresh(trigger = ScanTrigger.STORAGE) } }
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
@@ -79,6 +83,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
         scope.launch {
             try {
                 mutex.withLock {
+                    mutableDiagnostics.value = diagnosticStore.load()
                     configuration = loadOnboarding(prefs)
                     mutableSourceConfiguration.value = configuration
                     directoryCache = db.directories()
@@ -91,14 +96,16 @@ internal class LocalLibrary(private val context: Context, private val documents:
                         .withoutMusic() // Preserve custom names; demo IDs never become real identities.
                     publish(records, playlists, db.version(), ready = true)
                 }
-                refresh()
+                refresh(trigger = ScanTrigger.STARTUP)
                 for (signal in requests) {
                     val wanted = synchronized(requestLock) {
                         val next = if (allRequested) emptySet() else dirtySources.toSet()
+                        val triggers = dirtyTriggers.toSet()
+                        dirtyTriggers.clear()
                         dirtySources.clear(); allRequested = false
-                        next
+                        next to triggers
                     }
-                    scanJob = launch { scan(wanted) }
+                    scanJob = launch { scan(wanted.first, wanted.second) }
                     scanJob?.join()
                 }
             } catch (exception: Exception) {
@@ -106,8 +113,9 @@ internal class LocalLibrary(private val context: Context, private val documents:
             }
         }
     }
-    fun refresh(source: String? = null) {
+    fun refresh(source: String? = null, trigger: ScanTrigger = ScanTrigger.MANUAL) {
         synchronized(requestLock) {
+            dirtyTriggers.add(trigger)
             if (source == null) allRequested = true else dirtySources.add(source)
             requests.trySend(Unit)
         }
@@ -119,7 +127,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
         val config = loadOnboarding(prefs)
         val matches = configuration.folders == config.folders && configuration.exclusions == config.exclusions
         val pass = if (!retry && summary.running && matches) summary.passId else {
-            refresh()
+            refresh(trigger = if (retry) ScanTrigger.ONBOARDING_RETRY else ScanTrigger.ONBOARDING)
             nextPassId + 1
         }
         onboardingPassId = pass
@@ -129,6 +137,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
     fun cancel() {
         synchronized(requestLock) {
             dirtySources.clear(); allRequested = false
+            dirtyTriggers.clear()
             requests.tryReceive()
             scanJob?.cancel()
         }
@@ -164,6 +173,8 @@ internal class LocalLibrary(private val context: Context, private val documents:
             configuration = loadOnboarding(prefs)
             publish(emptyList(), playlists, version)
             mutable.value = mutable.value.copy(summary = ScanSummary())
+            mutableDiagnostics.value = ScanDiagnosticHistory()
+            if (!diagnosticStore.save(mutableDiagnostics.value)) android.util.Log.w("ClocarmusScan", "Could not clear retained diagnostics")
         }
     }
     suspend fun removeMissing(previewIds: Set<String>) = withContext(Dispatchers.IO) {
@@ -224,10 +235,14 @@ internal class LocalLibrary(private val context: Context, private val documents:
         }
         mutable.value = mutable.value.copy(records = records, playlists = playlists, folders = FolderTree(entries.values.toList()), version = version, ready = ready)
     }
-    private suspend fun scan(wanted: Set<String>) = coroutineScope { scanPass(wanted, this) }
+    private suspend fun scan(wanted: Set<String>, triggers: Set<ScanTrigger>) = coroutineScope { scanPass(wanted, triggers, this) }
 
-    private suspend fun scanPass(wanted: Set<String>, readScope: CoroutineScope) {
+    private suspend fun scanPass(wanted: Set<String>, triggers: Set<ScanTrigger>, readScope: CoroutineScope) {
         val timings = ScanTimings()
+        val scanId = UUID.randomUUID().toString()
+        val triggerNames = triggers.sortedBy { it.name }.joinToString(",") { it.name }
+        val startedAt = System.currentTimeMillis()
+        val recordsBefore = mutable.value.records.size
         var summary = ScanSummary(running = true, passId = synchronized(requestLock) { ++nextPassId })
         var cancelled = false
         val startedGeneration: Long
@@ -263,7 +278,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
         context.contentResolver.let { resolver -> observers.forEach { runCatching { resolver.unregisterContentObserver(it) } }; observers.clear() }
         config.folders.forEach { source ->
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) { refresh(source.uri) }
+                override fun onChange(selfChange: Boolean) { refresh(source.uri, ScanTrigger.PROVIDER) }
             }
             runCatching { context.contentResolver.registerContentObserver(Uri.parse(source.uri), true, observer); observers.add(observer) }
         }
@@ -475,7 +490,18 @@ internal class LocalLibrary(private val context: Context, private val documents:
                     if (generation == startedGeneration) {
                         metadataRefreshIds.retainAll(mutable.value.records.map { it.id }.toSet())
                         if (metadataRefreshIds.isEmpty()) metadataPrefs.edit().putInt("readerVersion", METADATA_READER_VERSION).commit()
-                        mutable.value = mutable.value.copy(summary = summary.copy(running = false, elapsedMillis = timings.elapsedMillis, cancelled = cancelled))
+                        val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.ROOT)
+                            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(startedAt))
+                        val details = "Clocarmus ${com.example.clocarmus.BuildConfig.VERSION_NAME} (${com.example.clocarmus.BuildConfig.VERSION_CODE})\n" +
+                            "scanId=$scanId passId=${summary.passId} startedAt=$timestamp triggers=$triggerNames " +
+                            "recordsBefore=$recordsBefore recordsAfter=${mutable.value.records.size} added=${summary.added} updated=${summary.updated} " +
+                            "missing=${summary.missing} failures=${summary.failures.size}\n" +
+                            "${timings.report()} incomplete=${summary.incomplete} cancelled=$cancelled"
+                        val report = ScanDiagnosticReport(scanId, summary.added, details, timings.elapsedMillis)
+                        mutableDiagnostics.value = mutableDiagnostics.value.retaining(report)
+                        if (!diagnosticStore.save(mutableDiagnostics.value)) android.util.Log.w("ClocarmusScan", "Could not persist scan diagnostics")
+                        mutable.value = mutable.value.copy(summary = summary.copy(running = false, elapsedMillis = timings.elapsedMillis, cancelled = cancelled,
+                            diagnostics = details))
                         val previous = mutableCompletedScan.value?.configuration
                         if (!cancelled && (previous == null || previous.folders != config.folders ||
                                 previous.exclusions != config.exclusions)) {
@@ -483,7 +509,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
                         }
                     }
                 }
-                android.util.Log.i("ClocarmusScan", "${timings.report()} incomplete=${summary.incomplete} cancelled=$cancelled")
+                android.util.Log.i("ClocarmusScan", "scanId=$scanId passId=${summary.passId} triggers=$triggerNames ${timings.report()} incomplete=${summary.incomplete} cancelled=$cancelled")
             }
         }
     }

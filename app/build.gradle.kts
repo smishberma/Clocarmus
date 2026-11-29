@@ -6,6 +6,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Release verification can isolate generated constants/classes from ordinary IDE builds.
+providers.gradleProperty("clocarmusBuildRoot").orNull?.let { buildRoot ->
+    layout.buildDirectory.set(rootProject.layout.projectDirectory.dir("$buildRoot/app"))
+}
+
 // Use the resolved graph and merged manifest, so transitive AAR requirements/permissions
 // are checked too. Runtime codec, SAF and foreground-service tests remain separate gates.
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
@@ -47,13 +52,20 @@ android {
     useLibrary("android.test.base", false)
     namespace = "com.example.clocarmus"
     compileSdk = 35
+    ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
         applicationId = "com.smishberma.clocarmus"
         minSdk = 23
         targetSdk = 35
-        versionCode = 11
+        versionCode = 15
         versionName = "0.2-beta"
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DTAGLIB_VERSION=${libs.versions.taglib.get()}",
+                    "-DUTFCPP_REVISION=${libs.versions.utfcpp.get()}", "-DANDROID_STL=c++_static")
+            }
+        }
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
         // Compose renders vectors directly on API 23, including gradients.
         vectorDrawables.useSupportLibrary = true
@@ -71,6 +83,13 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = libs.versions.cmake.get()
+        }
     }
 }
 

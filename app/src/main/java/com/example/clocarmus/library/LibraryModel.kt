@@ -17,7 +17,7 @@ internal data class ScanSummary(
     val added: Int = 0, val updated: Int = 0, val missing: Int = 0,
     val failures: List<String> = emptyList(), val incomplete: Boolean = false,
     val running: Boolean = false, val elapsedMillis: Long = 0,
-    val passId: Long = 0, val cancelled: Boolean = false
+    val passId: Long = 0, val cancelled: Boolean = false, val diagnostics: String = ""
 )
 internal data class LibrarySnapshot(
     val records: List<LibraryRecord> = emptyList(), val playlists: PlaylistLibrary = PlaylistLibrary(),

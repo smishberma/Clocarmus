@@ -1044,6 +1044,69 @@ Implementation started 2026-11-12: compatible Media3/Room runtime versions are p
 
 ### Phase 3 — Local library
 
+TagLib finalized (2026-11-29, build 15): normal builds now try TagLib 2.3.2
+for every discovered audio candidate, with `MediaMetadataRetriever` fallback.
+The native adapter uses TagLib's general content resolver plus fixed tracker
+extension hints, replacing the MP3/FLAC restriction. Discovery includes all
+upstream format extensions and retains platform-only AMR/3GP. Native reads
+remain bounded and read-only; audio-less video containers are rejected.
+No metadata-version bump, serialized-model change or forced library reread is
+introduced. Diagnostics replace the prototype flag with `metadataReader=TagLib`
+and record fallback reasons. See [current reader contracts](docs/taglib-reader.md)
+for the format matrix, verification and remaining physical-device acceptance.
+Finalized reader validation: 245 JVM tests pass (one benchmark skipped), and
+57 selected Android tests pass on each of API 23 and API 29 emulators against
+the exact signed release APK. This includes the 14 added common-container
+fixtures, tracker import, native rejection/platform fallback, existing library
+contracts and playback restoration. Matroska/FLAC detection precedence and
+Ogg FLAC missing sample-count duration have dedicated regression coverage.
+Debug/release builds, lint and offline compatibility checks pass. Signed build
+15 and corresponding source are under `build/releases/0.2-beta-15-2/`.
+Physical SD-card speed, Android 6 ARM/head-unit behavior and representative
+rarer-format acceptance remain pending; no new phone speed claim is made.
+The following prototype entries describe earlier builds, not current activation.
+
+
+Prototype release correction (2026-11-29, build 14): phone diagnostics revealed
+build 13's signed APK compiled the prototype flag as false while retaining a
+`0.2-beta-taglib` manifest name. Final DEX inspection confirmed the mismatch;
+the same inspection passes build 12. Build 14 uses separate build outputs via
+`clocarmusBuildRoot`, and a reusable APK check rejects inconsistent manifest,
+BuildConfig, diagnostic flag or missing native reader dispatch. A regression test
+derives expected mode from the installed manifest, checks reflected/inlined flags,
+and asserts actual MP3/FLAC reader counters. Release acceptance must run against the
+final signed APK, not infer enabled dispatch from native libraries or a version
+label. Diagnostic retention and cached-track reuse remain unchanged.
+
+Diagnostic retention fix (2026-11-28, build 13): preserve first-import,
+latest-import and latest-scan reports across automatic refreshes and process
+restarts in bounded, versioned diagnostic preferences. Include scan ID, pass ID,
+UTC start time, coalesced trigger reasons, counts and the build at capture time.
+Copy scan diagnostics exports the retained reports together. Reset clears them;
+obsolete scan generations cannot restore them. A retained partial import keeps
+its incomplete/cancelled flags. Existing overwritten build-12 reports cannot be
+recovered. The user measured the TagLib initial import at about 30 seconds versus
+65 seconds before the prototype; the supplied 3.438-second report described a
+later cached pass (1,470 cached, no metadata reads), not the initial import.
+
+TagLib prototype (2026-11-28): the user measured the revised cold scan at 65 seconds
+for 1,470 MP3/FLAC tracks (22.9 GB, Android 11 SD card), versus under 25 seconds in
+Symphony. A build-time opt-in now tries TagLib 2.3.2 for MP3/FLAC, with the platform
+reader retained for other formats/rejected inputs. The prototype uses a new GPLv3
+JNI adapter, read-only bounded SAF descriptors and the existing artwork cache;
+Symphony/Metaphony wrapper code is not incorporated. Normal builds retain platform
+reader selection. No metadata-version bump forces existing caches to refresh.
+Scan status includes Copy scan diagnostics for phone testing without adb. See
+[prototype scope, licensing, build instructions and validation](docs/taglib-prototype.md).
+Physical Android 6 ARM/head-unit and Android 11 SD-card acceptance remain pending;
+emulator speedups do not establish Symphony parity.
+Prototype validation: 239 JVM tests pass (one benchmark skipped), and 51 selected
+Android tests pass on each of API 23 and API 29 emulators. Initial 1,470-file
+fixture imports measured 2.434 / 4.637 seconds; these are local generated clips,
+not SD-card measurements. Debug/release builds, lint and offline compatibility
+checks pass. Signed build 12 and corresponding source are under
+`build/releases/0.2-beta-taglib/` for user testing.
+
 Implementation started 2026-11-12. The first scanner/database/browser integration is implemented; remaining acceptance work and limitations are recorded in [the implementation contracts](docs/compatibility-and-contracts.md). This phase is not yet complete.
 
 Browser performance revision implemented on 2026-11-27:

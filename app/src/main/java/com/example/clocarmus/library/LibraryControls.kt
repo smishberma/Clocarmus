@@ -12,11 +12,14 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun LibraryScanDialog(onDismiss: () -> Unit) {
-    val repository = (LocalContext.current.applicationContext as ClocarmusApplication).library
+    val context = LocalContext.current
+    val repository = (context.applicationContext as ClocarmusApplication).library
     val snapshot by repository.state.collectAsState()
     val summary = snapshot.summary
+    val reports by repository.diagnostics.collectAsState()
     val scope = rememberCoroutineScope()
     var cleanup by remember { mutableStateOf<Set<String>?>(null) }
+    var copied by remember(reports) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(if (summary.running) "Scanning music…" else "Library scan") },
@@ -27,6 +30,15 @@ internal fun LibraryScanDialog(onDismiss: () -> Unit) {
             summary.failures.forEach { Text(it) }
             error?.let { Text(it) }
             TextButton(onClick = { repository.refresh() }) { Text("Rescan all sources") }
+            reports.firstImport?.let { initial ->
+                Text("First import pass: ${String.format(java.util.Locale.getDefault(), "%.1f", initial.elapsedMillis / 1000.0)} seconds · ${initial.added} added")
+            }
+            if (reports.latestScan != null) TextButton(onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Clocarmus scan diagnostics",
+                    reports.exportText()))
+                copied = true
+            }) { Text(if (copied) "Diagnostics copied" else "Copy scan diagnostics") }
             if (summary.running) TextButton(onClick = { repository.cancel() }) { Text("Cancel scan") }
             val eligible = snapshot.records.filter { it.availability == Availability.MISSING }.map { it.id }.toSet()
             TextButton(enabled = eligible.isNotEmpty() && !summary.running, onClick = { cleanup = eligible }) { Text("Remove unavailable tracks (${eligible.size})") }

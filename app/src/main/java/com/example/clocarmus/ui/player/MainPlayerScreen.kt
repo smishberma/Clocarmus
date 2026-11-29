@@ -196,7 +196,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             override fun onChange(selfChange: Boolean) { syncVolume() }
         }
         val lifecycleObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) { syncVolume(); if (!fixture) repository.refresh() }
+            if (event == Lifecycle.Event.ON_RESUME) { syncVolume(); if (!fixture) repository.refresh(trigger = com.example.clocarmus.library.ScanTrigger.FOREGROUND) }
         }
         context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
         lifecycle.addObserver(lifecycleObserver)
