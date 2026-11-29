@@ -44,3 +44,10 @@ for the next entry.
 For visual checks, debug launches can use `reference_preview=true` for stable
 sample tracks and a fixed clock. After checking animations, stop that activity and
 launch without preview extras to restore the user's normal library view.
+
+Menu category pages use the shared Compose horizontal pager within the category
+area. Settings, paging dots and persistent controls remain stationary; horizontal
+swipes stop at each end. Library destinations, including Years and each year's
+tracks, retain the shared crossfade. The menu page survives browser Back navigation
+and resets when Menu is opened anew from the player. Year browser state keys include
+the selected year, keeping searches and scroll positions independent.

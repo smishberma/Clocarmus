@@ -324,3 +324,25 @@ The shared ten-second timer has host coverage for holds, background return and r
 invalidation. Both references were compared on API 23. Logs are under
 `build/validation/onboarding-scan-2026-11-28/`; physical head-unit/provider and
 process-kill/power-loss acceptance remain pending.
+
+### Menu pages and Years collections
+
+Menu keeps the original six categories on page one and Years on page two. Horizontal
+paging is bounded; only the category area moves. Dots select either page, while
+Settings and shared controls stay fixed. Opening Menu from the player resets to
+page one; returning from a destination retains its originating page.
+
+Years groups each track's own release year through the existing release-year parser,
+including full date values. Numeric years sort newest first, followed by Unknown
+year. Counts include unavailable tracks and distinct physical copies under the
+same rules as the other library browsers. Year tracks sort by title then stable ID.
+The shared browser retains list selection, query and scroll per destination/year;
+search matches year labels or titles within the selected year. Browsing alone does
+not arm the selection-triggered inactivity return. Track Options, availability,
+search dismissal and long-press Back use the existing shared implementations.
+
+Playback uses the existing collection path with kind `year` and an optional `year`
+field in the version-2 playback structure. Decoding older structures defaults the
+missing field to null; existing collection keys are unchanged. Year collection keys
+include the year and search query so Genuine Shuffle history stays scoped to those
+members. Restoration remains paused and refresh resolves only matching track years.

@@ -222,13 +222,13 @@ internal class PlaybackStore(context: Context, private val beforeWrite: (File) -
 
     private fun encodeCollection(c: ShuffleCollection) = JSONObject().put("kind", c.kind).put("token", c.token)
         .put("artist", c.artist).put("albumTitle", c.album?.title).put("albumArtist", c.album?.artist)
-        .put("genre", c.genre).put("scope", c.artistScope.name).put("directory", c.directory).put("query", c.query)
+        .put("genre", c.genre).put("scope", c.artistScope.name).put("directory", c.directory).put("query", c.query).put("year", c.year)
 
     private fun decodeCollection(j: JSONObject): ShuffleCollection {
-        val kind = j.getString("kind").also { check(it in setOf("manual", "snapshot", "all", "artist", "album", "genre", "playlist", "folder")) }
+        val kind = j.getString("kind").also { check(it in setOf("manual", "snapshot", "all", "artist", "album", "genre", "playlist", "folder", "year")) }
         val album = nullable(j, "albumTitle")?.let { AlbumIdentity(it, j.getString("albumArtist")) }
         return ShuffleCollection(kind, j.getString("token"), nullable(j, "artist"), album, nullable(j, "genre"),
-            ArtistScope.valueOf(j.getString("scope")), nullable(j, "directory"), j.getString("query"))
+            ArtistScope.valueOf(j.getString("scope")), nullable(j, "directory"), j.getString("query"), nullable(j, "year"))
     }
 
     private fun occurrences(entries: List<QueueOccurrence>) = JSONArray().apply {

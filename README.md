@@ -17,7 +17,7 @@ It runs on **Android 6.0 and newer**, with no account, internet connection, or G
 ## What you can do
 
 - **Play your own music.** Add folders from internal storage, USB drives, or SD cards accessible through Android's folder picker.
-- **Find a song quickly.** Browse tracks, artists, albums, genres, folders, and playlists, with search in the music browsers.
+- **Find a song quickly.** Browse tracks, artists, albums, years, genres, folders, and playlists, with search in the music browsers.
 - **Keep your favorites together.** Save favorite songs, create playlists, and find recently added or played music.
 - **Control what plays next.** Reorder the queue, use shuffle and repeat, seek within a song, or skip backward and forward by 10 seconds.
 - **Keep listening in the background.** Return to the app without interrupting your music. After an app restart, your saved queue and position return paused, ready for Play.
@@ -46,6 +46,8 @@ The clock stays visible while you browse. Your library and settings are stored l
 3. Open **Clocarmus** and follow the welcome screens.
 4. Allow music access when asked, then choose the folders containing your songs.
 5. Let the library scan, select a song, and tap **Play**.
+
+Swipe left in **Menu**, or tap its second dot, to open **Years**. Years are listed newest first, followed by **Unknown year**; selecting one opens its tracks. Search works within the selected year.
 
 To add or remove folders later, open **Menu → Settings → Manage folders**. Use **Manual rescan** to refresh your library after changing its files.
 

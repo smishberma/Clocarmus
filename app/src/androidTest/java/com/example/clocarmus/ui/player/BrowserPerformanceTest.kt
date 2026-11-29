@@ -128,10 +128,113 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         }
     }
 
-    private fun startPlayer() = instrumentation.startActivitySync(
-        Intent(instrumentation.targetContext, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            .putExtra("reference_preview", true)) as MainActivity
+    fun testMenuPagingYearsNavigationAndFreshOpening() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            awaitNode("All tracks")
+            click("Menu page 2")
+            awaitNode("Years")
+            swipeMenu(forward = true)
+            awaitNode("Years")
+            swipeMenu(forward = false)
+            awaitNode("All tracks")
+            swipeMenu(forward = false)
+            awaitNode("All tracks")
+            click("Menu page 2")
+            click("Years")
+            awaitNode("2024")
+            click("2024")
+            awaitNode("TRACKS")
+            awaitNode("Journey")
+            assertTrue(clickable(awaitNode("Journey")).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            awaitNode("Track info")
+            click("CLOSE")
+            awaitNode("TRACKS")
+            click("Back")
+            awaitNode("YEARS")
+            click("Back")
+            awaitNode("Years")
+            assertNull(find("All tracks"))
+            click("Settings")
+            awaitNode("SETTINGS")
+            click("Back")
+            awaitNode("Years")
+            click("Back")
+            click("Menu")
+            awaitNode("All tracks")
+            assertNull(find("Years"))
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testYearSearchScopeAndQueriesSurviveBackNavigation() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            click("Menu page 2")
+            click("Years")
+            search("years", "2024")
+            click("2024")
+            search("tracks", "Journey")
+            awaitNode("Journey")
+            assertNull(find("Together"))
+            click("Back")
+            awaitNode("2024")
+            assertNull(find("2020"))
+            click("2024")
+            awaitNode("Journey")
+            assertNull(find("Together"))
+            click("Search tracks")
+            click("Show all")
+            awaitNode("Together")
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun search(scope: String, query: String) {
+        click("Search $scope")
+        fun editable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (node.isEditable) return node
+            for (index in 0 until node.childCount) node.getChild(index)?.let { editable(it)?.let { found -> return found } }
+            return null
+        }
+        var input: AccessibilityNodeInfo? = null
+        await { input = instrumentation.uiAutomation.rootInActiveWindow?.let { editable(it) }; input != null }
+        assertTrue(input!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
+        }))
+        click("Search")
+    }
+
+    private fun swipeMenu(forward: Boolean) {
+        val rect = Rect().also { awaitNode("Menu page 1").getBoundsInScreen(it) }
+        val center = rect.centerX().toFloat()
+        val y = rect.centerY() - 150f
+        val start = center + if (forward) 170f else -170f
+        val end = center - if (forward) 170f else -170f
+        val down = SystemClock.uptimeMillis()
+        instrumentation.sendPointerSync(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, start, y, 0))
+        for (step in 1..12) {
+            SystemClock.sleep(20)
+            instrumentation.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE,
+                start + (end - start) * step / 12f, y, 0))
+        }
+        instrumentation.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, end, y, 0))
+        SystemClock.sleep(500)
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun startPlayer(): MainActivity {
+        val activity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("reference_preview", true)) as MainActivity
+        await { activity.hasWindowFocus() }
+        return activity
+    }
 
     private fun tapRail(bottom: Boolean) {
         val rect = Rect().also { awaitNode("tracks scrollbar").getBoundsInScreen(it) }
@@ -144,8 +247,15 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
     }
 
     private fun click(label: String) {
-        assertTrue("Cannot click $label", clickable(awaitNode(label)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        instrumentation.waitForIdleSync()
+        // Crossfades can invalidate an accessibility node between lookup and action.
+        repeat(100) {
+            if (find(label)?.let { clickable(it).performAction(AccessibilityNodeInfo.ACTION_CLICK) } == true) {
+                instrumentation.waitForIdleSync()
+                return
+            }
+            SystemClock.sleep(100)
+        }
+        fail("Cannot click $label")
     }
 
     private fun clickable(initial: AccessibilityNodeInfo): AccessibilityNodeInfo {

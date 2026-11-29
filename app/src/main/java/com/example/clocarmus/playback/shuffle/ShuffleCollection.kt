@@ -14,11 +14,12 @@ internal data class ShuffleCollection(
     val genre: String? = null,
     val artistScope: ArtistScope = ArtistScope.TRACK,
     val directory: String? = null,
-    val query: String = ""
+    val query: String = "",
+    val year: String? = null
 ) {
     val key: String get() = listOf(kind, if (kind in setOf("manual", "snapshot", "playlist")) token else "",
         artist.orEmpty(), album?.key.orEmpty(), genre.orEmpty(), artistScope.name, directory.orEmpty(),
-        query.lowercase(Locale.ROOT)).joinToString("") { "${it.length}:$it" }
+        query.lowercase(Locale.ROOT)).let { if (kind == "year") it + year.orEmpty() else it }.joinToString("") { "${it.length}:$it" }
 
     fun resolve(snapshot: LibrarySnapshot, retained: List<String>, eligibleOnly: Boolean = true): List<String> {
         val tracks = snapshot.tracks
@@ -33,6 +34,7 @@ internal data class ShuffleCollection(
             "album" -> albumTrackOrder(tracks.filter { it.albumIdentity == album })
             "artist" -> artistCollection(genreCollection(tracks, genre), artist.orEmpty(), artistScope)
             "genre" -> genreCollection(tracks, genre)
+            "year" -> yearCollection(tracks, year)
             "all" -> alphabeticalTracks(tracks)
             else -> error("Unknown playback collection: $kind")
         }
