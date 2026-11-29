@@ -74,6 +74,29 @@ focusable Android popup can briefly reveal system bars during focus transfer.
 
 ## Library ownership
 
+TagLib 2.3.2 is the default metadata reader, using its general format resolver
+through read-only bounded SAF descriptors. Rejected/unsupported files, unusable
+native descriptors and native load failures fall back to `MediaMetadataRetriever`.
+Tracker families use validated extension hints; other families are detected by
+content. Audio metadata support does not add platform playback codecs.
+Version 0.2-beta (15) removes the experimental build flag and broadens discovery;
+serialized records, metadata-reader version, provider identities and playback
+checkpoints remain unchanged. Existing cached records are reused.
+
+Three bounded diagnostic reports (first import, latest import, latest scan) are
+retained in separate versioned `library-scan-diagnostics` preferences on IO.
+Reports survive automatic refreshes and process restarts, include scan IDs and
+trigger reasons, and are cleared by library reset with generation guards.
+The copy button exports them together; no paths or music tags are stored.
+New reports identify `metadataReader=TagLib` and count fallback reasons; stored
+reports from earlier builds remain readable. Build 13 once shipped with the
+prototype flag incorrectly compiled off. Release checks now inspect the final
+APK's manifest, BuildConfig, native dispatch and diagnostic literal, then assert
+actual reader counters in that signed APK on API 23 and a newer runtime.
+`clocarmusBuildRoot` optionally isolates build outputs from normal IDE builds.
+See [current reader contracts and validation](taglib-reader.md) and the
+[historical prototype investigation](taglib-prototype.md).
+
 `ClocarmusApplication.library` owns a process-scoped `LocalLibrary`. Its state flow publishes immutable, versioned snapshots. Database access, recursive provider queries, hashing, metadata extraction and artwork decoding run on IO. Startup readiness does not wait for scanning. Normal browsers consume repository snapshots; reference previews keep deterministic fixtures.
 
 `local-library.db` schema 1 stores unique physical locations, stable app IDs, cached records, directory listings and playlist state. Record/membership changes share a SQLite transaction. Payloads currently use Java serialization inside the private database: model changes require an explicit schema migration and backwards-compatible decoding. Do not silently rebuild this database when changing its payload classes. Demo playlist names migrate once; sample track memberships and queues are not treated as imported music.

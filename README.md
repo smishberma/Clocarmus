@@ -55,6 +55,14 @@ Open **Menu → Settings → About** to read the privacy policy and open source 
 
 Open this project in Android Studio with **Android SDK Platform 35** and a Gradle JDK compatible with the checked-in build tooling. Set the SDK location through Android Studio, `ANDROID_HOME`, or your local `local.properties`.
 
+TagLib metadata scanning requires **NDK 28.2.13676358** and **CMake 3.22.1**
+(install through SDK Manager). Native dependency sources are bundled locally.
+TagLib is the default reader for all supported audio families, with
+`MediaMetadataRetriever` fallback. See [reader formats, contracts and validation](docs/taglib-reader.md).
+For release checks, add `-PclocarmusBuildRoot=build/taglib-verification`
+to isolate generated outputs from normal IDE builds, and run
+`scripts/verify-taglib-apk.py` against the final APK as described in that document.
+
 Build the APK with the included Gradle wrapper:
 
 ```sh

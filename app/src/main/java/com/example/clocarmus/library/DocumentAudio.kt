@@ -11,7 +11,14 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 
 internal data class AudioDocument(val uri: Uri, val location: String, val name: String, val mime: String, val size: Long, val modified: Long)
-internal val audioExtensions = setOf("mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "amr", "3gp", "mp4")
+// TagLib's built-in audio families/aliases, plus platform-only AMR/3GP. A provider
+// audio/* MIME type also allows content detection without a recognized suffix.
+internal val audioExtensions = setOf(
+    "mp3", "mp2", "aac", "flac", "ogg", "oga", "opus", "spx", "mpc", "wv", "ape", "tta",
+    "m4a", "m4r", "m4b", "m4p", "mp4", "3g2", "m4v", "wma", "asf", "aif", "aiff", "afc", "aifc", "wav",
+    "mod", "module", "nst", "wow", "s3m", "it", "xm", "dsf", "dff", "dsdiff", "shn", "mka", "mkv", "webm",
+    "amr", "3gp"
+)
 internal fun audioCandidate(name: String, mime: String) = mime.startsWith("audio/") || name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in audioExtensions
 internal fun documentLocation(uri: Uri, id: String) = "${uri.authority}:$id"
 
@@ -20,6 +27,17 @@ internal fun documentLocation(uri: Uri, id: String) = "${uri.authority}:$id"
  * The persisted record keeps its legacy fingerprint field for backward decoding.
  */
 internal suspend fun readAudio(context: Context, document: AudioDocument, id: String, timings: ScanTimings = ScanTimings()): Pair<TrackMenuEntry, String> {
+    val native = TagLibReader.read(context, document, id, timings)
+    if (native != null) {
+        timings.nativeReads.incrementAndGet()
+        return native to ""
+    }
+    timings.platformReads.incrementAndGet()
+    return readPlatformAudio(context, document, id, timings)
+}
+
+internal suspend fun readPlatformAudio(context: Context, document: AudioDocument, id: String,
+    timings: ScanTimings = ScanTimings()): Pair<TrackMenuEntry, String> {
     val coroutineContext = currentCoroutineContext()
     coroutineContext.ensureActive()
     val retriever = MediaMetadataRetriever()

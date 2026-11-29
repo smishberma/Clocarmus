@@ -8,6 +8,10 @@ coroutines = "1.8.1"
 lottie = "6.7.1"
 media3 = "1.9.4"
 room = "2.8.5"
+taglib = "2.3.2"
+utfcpp = "2d8e20b22dcb3e9b3c4f52103182ebda949c6089"
+ndk = "28.2.13676358"
+cmake = "3.22.1"
 
 [libraries]
 androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
