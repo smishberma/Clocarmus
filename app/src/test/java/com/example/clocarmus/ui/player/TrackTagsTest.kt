@@ -14,7 +14,7 @@ class TrackTagsTest {
 
     @Test fun fileTypePrecedesTagsAndMissingTagsNeverUseLibraryFallbacks() {
         val fields = trackInfoContent(track()).fields
-        assertEquals(listOf("File type", "File path", "Artist(s)", "Album", "Year", "Comment", "Description",
+        assertEquals(listOf("File type", "File path", "File size", "Artist(s)", "Album", "Year", "Comment", "Description",
             "Total album tracks", "Track number", "Composer", "Copyright", "Publisher"), fields.map { it.first })
         assertTrue(fields.all { it.second == null })
     }
@@ -46,7 +46,7 @@ class TrackTagsTest {
 
     @Test fun disconnectedTracksDistinguishCachedEmptyTagsFromNoCache() {
         val cached = trackInfoContent(track(TrackTags(), false))
-        assertEquals(12, cached.fields.size)
+        assertEquals(13, cached.fields.size)
         assertEquals("File unavailable — showing saved tags", cached.notice)
         val missing = trackInfoContent(track(available = false))
         assertTrue(missing.fields.isEmpty())
@@ -60,7 +60,7 @@ class TrackTagsTest {
             "song.live.wav" to "WAV", "song.ogg" to "OGG")) {
             val fields = trackInfoContent(track(TrackTags()), filename).fields
             assertEquals("File type" to expected, fields.first())
-            assertEquals("Artist(s)", fields[2].first)
+            assertEquals("Artist(s)", fields[3].first)
         }
     }
 
@@ -81,6 +81,26 @@ class TrackTagsTest {
         }
         assertNull(trackInfoContent(track(), filePath = "  ").fields.toMap()["File path"])
         assertTrue(trackInfoContent(null, filePath = path).fields.isEmpty())
+    }
+
+    @Test fun fileSizeAlwaysUsesDecimalMegabytesBelowFilePath() {
+        for ((bytes, expected) in listOf(0L to "0.00 MB", 500L to "0.00 MB",
+            1_000_000L to "1.00 MB", 12_345_678L to "12.35 MB",
+            2_500_000_000L to "2500.00 MB")) {
+            val fields = trackInfoContent(track(), fileSizeBytes = bytes).fields
+            assertEquals("File path", fields[1].first)
+            assertEquals("File size" to expected, fields[2])
+        }
+        assertNull(trackInfoContent(track(), fileSizeBytes = -1).fields.toMap()["File size"])
+        assertNull(trackInfoContent(track()).fields.toMap()["File size"])
+    }
+
+    @Test fun fileSizeSurvivesDisconnectionWithOrWithoutCachedTags() {
+        for (entry in listOf(track(TrackTags(), false), track(available = false))) {
+            assertEquals("1.25 MB", trackInfoContent(entry, fileSizeBytes = 1_250_000)
+                .fields.toMap()["File size"])
+        }
+        assertTrue(trackInfoContent(null, fileSizeBytes = 1_250_000).fields.isEmpty())
     }
 
     @Test fun rawSnapshotSurvivesStorageRoundTripWithEveryFieldIntact() {

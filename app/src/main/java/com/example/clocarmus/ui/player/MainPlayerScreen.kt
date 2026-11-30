@@ -212,6 +212,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     var shuffle by if (fixture) remember { mutableStateOf(true) } else playback!!.shuffleState
     var repeat by if (fixture) remember { mutableStateOf(0) } else playback!!.repeatState
     var menuOpen by rememberSaveable { mutableStateOf(settingsPreview != null || queuePreview || menuPreview || tracksPreview || artistsPreview != null || albumsPreview != null || playlistsPreview != null || genresPreview != null || foldersPreview != null) }
+    var menuPage by rememberSaveable { mutableIntStateOf(if (menuPreview)
+        activity?.intent?.getIntExtra("menu_page_preview", 0)?.coerceIn(0, 1) ?: 0 else 0) }
     var queueOpen by rememberSaveable { mutableStateOf(queuePreview) }
     val queueScroll = rememberLazyListState()
     var tracksOpen by rememberSaveable { mutableStateOf(tracksPreview) }
@@ -546,6 +548,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                                 selectTrack, tree = settingsFolderTree, onSourceLost = { sourceId ->
                                                     if (sourceId != null && selectedTrackId?.let { demoFolderTree.source(it)?.id } == sourceId) playing = false
                                                 })
+                                        } else if (destination.page.startsWith("year-")) {
+                                            YearsPane(grid, destination, selectedTrackId, playing, browsingReturn,
+                                                reportSearch, goBack, navigate, selectTrack)
                                         } else if (destination.page.startsWith("genre-")) {
                                             GenresPane(grid, destination, genresPreview, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack, navigate, selectTrack, playCollection)
@@ -575,12 +580,13 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && allTracks.isEmpty()) "Add music folders in Settings" else "No matching tracks")
                                 }
                                 if (displayed.root == PlayerPaneRoot.MENU) {
-                                    MenuPane(grid, onBack = { browsingReturn.cancel(); menuOpen = false }, onDestination = {
+                                    MenuPane(grid, menuPage, { menuPage = it }, onBack = { browsingReturn.cancel(); menuOpen = false }, onDestination = {
                                         browsingReturn.interaction()
                                         if (it == "All tracks") tracksOpen = true
                                         else if (it == "Settings") { browsingReturn.cancel(); navigate(BrowserDestination("settings")) }
                                         else if (it == "Folders") navigate(BrowserDestination("folders"))
                                         else if (it == "Artists") navigate(BrowserDestination("artists"))
+                                        else if (it == "Years") navigate(BrowserDestination("year-list"))
                                         else if (it == "Genres") navigate(BrowserDestination("genre-list"))
                                         else if (it == "Albums") navigate(BrowserDestination("album-list"))
                                         else if (it == "Playlists") navigate(BrowserDestination("playlist-list"))
@@ -590,7 +596,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     })
                                 }
                                 if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
-                                    MenuButton(grid, controlOpacity) { closeCollections(); menuOpen = true }
+                                    MenuButton(grid, controlOpacity) { closeCollections(); menuPage = 0; menuOpen = true }
                                 }
                             }
                             if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
@@ -677,7 +683,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 record?.let { value = trackFilePath(context.contentResolver, it.uri) ?: it.uri }
                             }
                             TrackInfoPanel(grid, playlistTracks.firstOrNull { it.id == request.trackId }, closeOptions,
-                                filename = record?.filename, filePath = filePath)
+                                filename = record?.filename, filePath = filePath, fileSizeBytes = record?.size)
                         }
                         if (overlay != null && !overlay.collections && overlay.info == null) TrackOptionsPopup(grid,
                             playlistTracks.firstOrNull { it.id == overlay.trackId }, closeOptions,

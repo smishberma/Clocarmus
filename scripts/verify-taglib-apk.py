@@ -14,10 +14,10 @@ import tempfile
 import zipfile
 
 
-def verify(apk, build_tools, version_code):
+def verify(apk, build_tools, version_code, version_name="0.2-beta"):
     metadata = subprocess.check_output([build_tools / "aapt", "dump", "badging", apk], text=True)
     expected = (f"package: name='com.smishberma.clocarmus' versionCode='{version_code}' "
-                "versionName='0.2-beta'")
+                f"versionName='{version_name}'")
     if expected not in metadata:
         raise ValueError("APK manifest does not identify the expected application/version")
     if "sdkVersion:'23'" not in metadata or "targetSdkVersion:'35'" not in metadata:
@@ -68,7 +68,7 @@ def verify(apk, build_tools, version_code):
             fields[name.group(1)] = value.group(1).strip()
     if "TAGLIB_PROTOTYPE" in fields:
         raise ValueError("Obsolete prototype build flag remains packaged")
-    if fields.get("VERSION_NAME") != '"0.2-beta"' or fields.get("VERSION_CODE") != str(version_code):
+    if fields.get("VERSION_NAME") != f'"{version_name}"' or fields.get("VERSION_CODE") != str(version_code):
         raise ValueError("Packaged BuildConfig version disagrees with APK manifest")
     reader = "".join(classes["DocumentAudioKt"])
     if not re.search(r"invoke-virtual[^\n]*Lcom/example/clocarmus/library/TagLibReader;\.read:", reader):
@@ -82,10 +82,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--version-code", type=int, required=True)
+    parser.add_argument("--version-name", default="0.2-beta")
     parser.add_argument("--build-tools", type=Path, default=Path(os.environ.get("ANDROID_HOME", "")) / "build-tools/35.0.0")
     args = parser.parse_args()
     try:
-        verify(args.apk, args.build_tools, args.version_code)
+        verify(args.apk, args.build_tools, args.version_code, args.version_name)
     except (ValueError, subprocess.CalledProcessError, OSError) as error:
         parser.exit(1, f"TagLib APK verification failed: {error}\n")
     print("TagLib APK verified: manifest, packaged version, native reader call, "

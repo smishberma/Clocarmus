@@ -59,7 +59,7 @@ The complete Inter notice and license are also bundled in the APK's Settings →
 
 ## Menu assets
 
-The sixteen normal/pressed SVGs in [assets/menu-page/](assets/menu-page/) are imported as `menu_*.xml`. Back and Settings retain their supplied outlined lettering and square source canvases, with touch targets on the visible pills. Category icons retain their source proportions; category labels use bundled Inter Bold. No SVG source is modified.
+The original sixteen normal/pressed SVGs in [assets/menu-page/](assets/menu-page/) are imported as `menu_*.xml`. Back and Settings retain their supplied outlined lettering and square source canvases, with touch targets on the visible pills. Category icons retain their source proportions; category labels use bundled Inter Bold. No SVG source is modified.
 
 ```sh
 python3 scripts/import-player-assets.py --group menu-page
@@ -195,3 +195,12 @@ and `welcome_loading` Lottie. The animation freezes on settled results.
 Compare the full onboarding canvas with `scripts/compare-main-player.py --screen scan --install`
 and `--screen scan-errors`; debug `welcome_preview=scan-cancelled` also shows cancellation.
 Preview counts are isolated fixtures. Normal onboarding uses repository scan summaries.
+
+## Years menu icon
+
+`assets/menu-page/years-icon.svg` is imported unchanged as `menu_years_icon.xml`
+with `python3 scripts/import-player-assets.py --group menu-page --asset years-icon`.
+The supplied calendar is reused in Menu and the Years heading. No separate pressed
+variant was supplied. Existing categories, labels, Back, Settings and shared controls
+retain their assets and geometry. The two menu references are captured with
+`--screen menu` and `--screen menu-years` in `scripts/compare-main-player.py`.

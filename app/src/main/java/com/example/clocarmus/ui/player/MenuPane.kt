@@ -4,6 +4,14 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -21,20 +29,49 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
 
 /** Menu content on the same 1000 × 1236 grid as the player and persistent clock. */
 @Composable
-internal fun MenuPane(grid: PlayerGrid, onBack: () -> Unit, onDestination: (String) -> Unit) {
+internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack: () -> Unit, onDestination: (String) -> Unit) {
     MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed, grid, 55f, 20f, 172f, 172f, onBack)
 
-    MenuCategory("All tracks", "ALL TRACKS", R.drawable.menu_all_tracks, R.drawable.menu_all_tracks_pressed, grid, 171f, 249f, 412f, onDestination)
-    MenuCategory("Artists", "ARTISTS", R.drawable.menu_artists, R.drawable.menu_artists_pressed, grid, 508f, 249f, 412f, onDestination)
-    MenuCategory("Albums", "ALBUMS", R.drawable.menu_albums, R.drawable.menu_albums_pressed, grid, 856f, 249f, 412f, onDestination)
-    MenuCategory("Playlists", "PLAYLISTS", R.drawable.menu_playlists, R.drawable.menu_playlists_pressed, grid, 171f, 595f, 763f, onDestination)
-    MenuCategory("Genres", "GENRES", R.drawable.menu_genres, R.drawable.menu_genres_pressed, grid, 508f, 595f, 763f, onDestination)
-    MenuCategory("Folders", "FOLDERS", R.drawable.menu_folders, R.drawable.menu_folders_pressed, grid, 856f, 595f, 763f, onDestination)
+    val pager = rememberPagerState(initialPage = page) { 2 }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pager.currentPage) { onPage(pager.currentPage) }
+    // A rapid player > Menu return can reuse the outgoing crossfade composition.
+    LaunchedEffect(page) {
+        if (pager.currentPage != page) pager.scrollToPage(page)
+    }
+    // Categories sit 30 reference pixels above the original menu position.
+    HorizontalPager(pager, grid.place(0f, 199f, 1000f, 591f), verticalAlignment = Alignment.Top) { index ->
+        val pageGrid = PlayerGrid(1000f * grid.scale, 1236f * grid.scale)
+        Box(Modifier.size((1000f * grid.scale).dp, (591f * grid.scale).dp)) {
+            if (index == 0) {
+                MenuCategory("All tracks", "ALL TRACKS", R.drawable.menu_all_tracks, R.drawable.menu_all_tracks_pressed, pageGrid, 171f, 20f, 183f, onDestination)
+                MenuCategory("Artists", "ARTISTS", R.drawable.menu_artists, R.drawable.menu_artists_pressed, pageGrid, 508f, 20f, 183f, onDestination)
+                MenuCategory("Albums", "ALBUMS", R.drawable.menu_albums, R.drawable.menu_albums_pressed, pageGrid, 856f, 20f, 183f, onDestination)
+                MenuCategory("Playlists", "PLAYLISTS", R.drawable.menu_playlists, R.drawable.menu_playlists_pressed, pageGrid, 171f, 366f, 534f, onDestination)
+                MenuCategory("Genres", "GENRES", R.drawable.menu_genres, R.drawable.menu_genres_pressed, pageGrid, 508f, 366f, 534f, onDestination)
+                MenuCategory("Folders", "FOLDERS", R.drawable.menu_folders, R.drawable.menu_folders_pressed, pageGrid, 856f, 366f, 534f, onDestination)
+            } else {
+                MenuCategory("Years", "YEARS", R.drawable.menu_years_icon, R.drawable.menu_years_icon,
+                    pageGrid, 171f, 20f, 183f, onDestination)
+            }
+        }
+    }
+    repeat(2) { index ->
+        Box(grid.place(444f + index * 56f, 818f, 56f, 28f)
+            .semantics { contentDescription = "Menu page ${index + 1}"; selected = pager.currentPage == index }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                scope.launch { pager.animateScrollToPage(index) }
+            }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size((25f * grid.scale).dp).background(
+                if (pager.currentPage == index) Color.White else Color(0xFF666666), CircleShape))
+        }
+    }
 
     // The supplied button includes its label and vertical whitespace in a square SVG canvas.
     MenuAssetButton("Settings", R.drawable.menu_settings_button, R.drawable.menu_settings_button_pressed, grid, 286.5f, 730.5f, 427f, 427f) {
