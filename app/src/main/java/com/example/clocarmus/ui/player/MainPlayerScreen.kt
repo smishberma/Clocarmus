@@ -683,7 +683,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 record?.let { value = trackFilePath(context.contentResolver, it.uri) ?: it.uri }
                             }
                             TrackInfoPanel(grid, playlistTracks.firstOrNull { it.id == request.trackId }, closeOptions,
-                                filename = record?.filename, filePath = filePath)
+                                filename = record?.filename, filePath = filePath, fileSizeBytes = record?.size)
                         }
                         if (overlay != null && !overlay.collections && overlay.info == null) TrackOptionsPopup(grid,
                             playlistTracks.firstOrNull { it.id == overlay.trackId }, closeOptions,

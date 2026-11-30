@@ -43,9 +43,14 @@ internal fun trackFileType(filename: String?): String? {
     return if (extension == "M4A") "M4A (AAC)" else extension
 }
 
-internal fun trackInfoContent(track: TrackMenuEntry?, filename: String? = null, filePath: String? = null): TrackInfoContent {
+internal fun trackInfoContent(track: TrackMenuEntry?, filename: String? = null, filePath: String? = null,
+    fileSizeBytes: Long? = null): TrackInfoContent {
     val fileType = trackFileType(filename)
-    val fileFields = listOf("File type" to fileType, "File path" to filePath?.takeIf { it.isNotBlank() })
+    val fileSize = fileSizeBytes?.takeIf { it >= 0 }?.let {
+        String.format(java.util.Locale.ROOT, "%.2f MB", it / 1_000_000.0)
+    }
+    val fileFields = listOf("File type" to fileType, "File path" to filePath?.takeIf { it.isNotBlank() },
+        "File size" to fileSize)
     return when {
         track == null || (!track.available && track.tags == null) ->
             TrackInfoContent(if (track != null) fileFields.filter { it.second != null } else emptyList(),
