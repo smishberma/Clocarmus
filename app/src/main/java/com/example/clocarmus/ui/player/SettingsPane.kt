@@ -43,11 +43,14 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
     var page by rememberSaveable { mutableStateOf(when (preview) {
         "settings-about" -> "About"; "settings-developer" -> "Developer"; "settings-donate" -> "Donate";
         "settings-background-solid", "settings-background-gradient" -> "Customize background";
-        "settings-folders" -> "Manage folders"; "settings-background", "settings-background-expanded" -> "Background"; "settings-clock", "settings-clock-vertical", "settings-clock-lcd", "settings-clock-dotmatrix" -> "Clock";
+        "settings-folders" -> "Manage folders"; "settings-background", "settings-background-expanded" -> "Background"
+        "settings-clock" -> "Clock"
+        "settings-clock-vertical", "settings-clock-lcd", "settings-clock-dotmatrix", "settings-clock-classic" -> "Customize clock"
         "settings-divider-dotted", "settings-divider-squiggly", "settings-divider-beam", "settings-divider", "settings-divider-animated" -> "Divider"; else -> "Settings"
     }) }
-    var backgroundExpanded by rememberSaveable { mutableStateOf(preview == "settings-background-expanded") }
-    var dividerExpanded by rememberSaveable { mutableStateOf(false) }
+    var expandedAppearance by rememberSaveable {
+        mutableStateOf(if (preview == "settings-background-expanded") "Background" else null)
+    }
     var prompt by rememberSaveable { mutableStateOf<String?>(null) }
     val home = LocalPlayerHome.current
     var homeExitPage by remember { mutableStateOf<String?>(null) }
@@ -57,8 +60,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             homeExitPage = page
             page = "Settings"
             prompt = null
-            backgroundExpanded = false
-            dividerExpanded = false
+            expandedAppearance = null
         }
         onDispose { unregister?.invoke() }
     }
@@ -96,11 +98,11 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
     }
     val launcher = (context as? com.example.clocarmus.MainActivity)?.launcher
     val back = {
-        if (dividerExpanded) dividerExpanded = false
-        else if (backgroundExpanded) backgroundExpanded = false
+        if (expandedAppearance != null) expandedAppearance = null
         else if (page == "Settings") onExit() else page = when (page) {
             "Customize divider" -> "Divider"
             "Customize background" -> "Background"
+            "Customize clock" -> "Clock"
             "Exclusions" -> "Manage folders"
             "Privacy policy", "Open source licenses", "Developer" -> "About"
             "Donate" -> "Developer"
@@ -210,33 +212,51 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             AboutDocumentPane(grid, shownPage,
                 if (shownPage == "Privacy policy") "about/privacy_policy.txt" else "about/open_source_licenses.txt",
                 if (shownPage == "Privacy policy") privacyScroll else licensesScroll)
-        } else if (shownPage == "Background" || shownPage == "Divider") {
-            val dividerPage = shownPage == "Divider"
+        } else if (shownPage in setOf("Background", "Clock", "Divider")) {
+            val typeLabel = "$shownPage type"
             Column(grid.place(95f, 264f, 800f, 100f)) {
                 heading(shownPage, inset = 0f)
                 gap(8f)
-                heading(if (dividerPage) "Divider type" else "Background type", cyan = false, inset = 0f)
+                heading(typeLabel, cyan = false, inset = 0f)
             }
-            AppearanceTypeSelector(grid, settings, if (dividerPage) dividerExpanded else backgroundExpanded,
-                { if (dividerPage) dividerExpanded = it else backgroundExpanded = it }, onChange, divider = dividerPage)
-            val customizeEnabled = if (dividerPage) settings.dividerType != DividerType.NONE else true
+            val (options, selectedIndex) = when (shownPage) {
+                "Clock" -> ClockType.entries.map { it.label } to settings.clockType.ordinal
+                "Divider" -> DividerType.entries.map { it.label } to settings.dividerType.ordinal
+                else -> listOf(settings.solidBackgroundLabel, "Gradient", "Album art") to settings.backgroundType.ordinal
+            }
+            AppearanceTypeSelector(grid, typeLabel, options, selectedIndex, expandedAppearance == shownPage,
+                { expanded -> expandedAppearance = if (expanded) shownPage else null }) { index ->
+                onChange(when (shownPage) {
+                    "Clock" -> settings.copy(clockType = ClockType.entries[index])
+                    "Divider" -> settings.selectDividerType(DividerType.entries[index])
+                    else -> settings.selectBackgroundType(BackgroundType.entries[index])
+                })
+            }
+            val customizeEnabled = shownPage != "Divider" || settings.dividerType != DividerType.NONE
+            val appearance = shownPage.lowercase()
             Image(painterResource(R.drawable.settings_customize_button), "Customize",
                 grid.place(250f, 596f, 500f, 95f).clip(RoundedCornerShape((32f * s).dp))
                     .alpha(if (customizeEnabled) 1f else 0.4f)
-                    .clickable(enabled = customizeEnabled, role = Role.Button) { page = if (dividerPage) "Customize divider" else "Customize background" })
+                    .clickable(enabled = customizeEnabled, role = Role.Button) { page = "Customize $appearance" })
             Image(painterResource(R.drawable.settings_reset_all_button), "Reset all",
                 grid.place(250f, 751f, 500f, 95f).clip(RoundedCornerShape((32f * s).dp))
-                    .clickable(role = Role.Button) { prompt = if (dividerPage) "divider-reset" else "background-reset" })
-        } else if (shownPage in setOf("Customize background", "Clock", "Customize divider")) {
+                    .clickable(role = Role.Button) { prompt = "$appearance-reset" })
+        } else if (shownPage in setOf("Customize background", "Customize clock", "Customize divider")) {
             val backgroundPresets = shownPage == "Customize background" && settings.backgroundType != BackgroundType.ALBUM_ART
+            val digitalClock = shownPage == "Customize clock" && settings.clockType == ClockType.DIGITAL
             val presetScroll = if (settings.backgroundType == BackgroundType.GRADIENT) gradientPresetScroll else solidPresetScroll
             Column(grid.place(95f, 264f, 800f, 800f)) {
-                heading(if (shownPage == "Customize background") "Background" else if (shownPage == "Customize divider") settings.dividerType.label else shownPage, inset = 0f)
+                heading(when (shownPage) {
+                    "Customize background" -> "Background"
+                    "Customize divider" -> settings.dividerType.label
+                    "Customize clock" -> if (digitalClock) settings.clockType.label else "Analog style"
+                    else -> shownPage
+                }, inset = 0f)
                 gap(if (shownPage == "Customize background") 28f else 18f)
                 if (shownPage == "Customize background" && settings.backgroundType == BackgroundType.ALBUM_ART) {
                     toggle("Blur album art", settings.blurAlbumArt, inset = 12f) { onChange(settings.copy(blurAlbumArt = it)) }
                 }
-                if (shownPage == "Clock") {
+                if (digitalClock) {
                     toggle("24-hour clock", settings.twentyFourHour, inset = 12f) { onChange(settings.copy(twentyFourHour = it)) }
                     gap(29f)
                 }
@@ -252,8 +272,23 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                             }
                             gap(34f)
                         }
-                        "Clock" -> ClockStyle.entries.forEach {
-                            choice(it.label, settings.clock == it, height = 122f) { onChange(settings.copy(clock = it)) }; gap(35f)
+                        "Customize clock" -> if (digitalClock) {
+                            ClockStyle.entries.forEach { style ->
+                                choice(style.label, settings.clock == style, height = 122f) {
+                                    onChange(settings.copy(clock = style))
+                                }
+                                gap(35f)
+                            }
+                        } else {
+                            val analogScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+                            Column(Modifier.fillMaxWidth().verticalScroll(analogScroll)) {
+                                AnalogClockStyle.entries.forEach { style ->
+                                    choice(style.label, settings.analogClock == style, height = 122f) {
+                                        onChange(settings.copy(analogClock = style))
+                                    }
+                                    gap(35f)
+                                }
+                            }
                         }
                         else -> (if (settings.dividerType == DividerType.ANIMATED) animatedDividerStyles else staticDividerStyles).forEach {
                             choice(it.label, settings.divider == it, height = 122f) {
@@ -324,16 +359,26 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             }
         }
     }
-    if (prompt == "background-reset" || prompt == "divider-reset") {
+    val resetAppearance = when (prompt) {
+        "background-reset" -> "background"
+        "clock-reset" -> "clock"
+        "divider-reset" -> "divider"
+        else -> null
+    }
+    if (resetAppearance != null) {
         AlertDialog(onDismissRequest = { prompt = null },
-            text = { Text(if (prompt == "divider-reset") "Reset divider to default?" else "Reset background to default?") },
+            text = { Text("Reset $resetAppearance to default?") },
             confirmButton = { TextButton(onClick = {
-                onChange(if (prompt == "divider-reset") settings.resetDivider() else settings.resetBackground())
+                onChange(when (resetAppearance) {
+                    "clock" -> settings.resetClock()
+                    "divider" -> settings.resetDivider()
+                    else -> settings.resetBackground()
+                })
                 prompt = null
             }) { Text("Reset") } },
             dismissButton = { TextButton(onClick = { prompt = null }) { Text("Cancel") } })
     }
-    prompt?.takeUnless { it == "background-reset" || it == "divider-reset" }?.takeIf { preview != null }?.takeUnless { it.startsWith("real-") || it.startsWith("content:") }?.let { target ->
+    prompt?.takeIf { resetAppearance == null && preview != null }?.takeUnless { it.startsWith("real-") || it.startsWith("content:") }?.let { target ->
         val available = demoFolderTree.contents(null).filter { it.id !in settings.sources }
         AlertDialog(onDismissRequest = { prompt = null }, title = { Text(when (target) { "add" -> "Add demo folder"; "reset" -> "Remove all libraries?"; else -> "Remove folder?" }) },
             text = {

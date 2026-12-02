@@ -100,6 +100,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val drawerApps = if (launcher?.enabled == true) rememberDrawerApps() else null
     LaunchedEffect(launcher?.enabled) { if (launcher?.enabled != true) drawerOpen = false }
     val albumArtPreview = referencePreview && activity?.intent?.getBooleanExtra("album_art_preview", false) == true
+    val analogClockPreview = referencePreview && activity?.intent?.getBooleanExtra("analog_clock_preview", false) == true
     val settingsPreferences = remember { context.getSharedPreferences("player-settings", Context.MODE_PRIVATE) }
     var settings by remember {
         val initial = if (referencePreview) PlayerSettings(sources = if (settingsPreview == "settings-folders") setOf("music") else setOf("music", "oriental", "mix")) else loadPlayerSettings(settingsPreferences)
@@ -107,18 +108,29 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             albumArtPreview -> initial.selectBackgroundType(BackgroundType.ALBUM_ART)
             settingsPreview == "settings-background-gradient" -> initial.selectBackground(PlayerBackground.GRADIENT_DEFAULT)
             else -> initial
-        }).copy(clock = when (settingsPreview) {
-            "settings-clock-vertical" -> ClockStyle.VERTICAL
-            "settings-clock-lcd" -> ClockStyle.SEGMENTED
-            "settings-clock-dotmatrix" -> ClockStyle.DOT_MATRIX
-            else -> initial.clock
-        }, divider = when (settingsPreview) {
-            "settings-divider-dotted" -> DividerStyle.DOTTED
-            "settings-divider-squiggly" -> DividerStyle.SQUIGGLY
-            "settings-divider-beam" -> DividerStyle.BEAM
-            "settings-divider-animated" -> DividerStyle.EQUALIZER
-            else -> initial.divider
-        }).let { selected ->
+        }).copy(
+            clock = when (settingsPreview) {
+                "settings-clock-vertical" -> ClockStyle.VERTICAL
+                "settings-clock-lcd" -> ClockStyle.SEGMENTED
+                "settings-clock-dotmatrix" -> ClockStyle.DOT_MATRIX
+                else -> initial.clock
+            },
+            clockType = if (analogClockPreview || settingsPreview == "settings-clock-classic") ClockType.ANALOG else initial.clockType,
+            analogClock = if (analogClockPreview) {
+                when (activity?.intent?.getStringExtra("analog_clock_style")) {
+                    "clear-minimal" -> AnalogClockStyle.CLEAR_MINIMAL
+                    "detailed" -> AnalogClockStyle.DETAILED
+                    else -> initial.analogClock
+                }
+            } else initial.analogClock,
+            divider = when (settingsPreview) {
+                "settings-divider-dotted" -> DividerStyle.DOTTED
+                "settings-divider-squiggly" -> DividerStyle.SQUIGGLY
+                "settings-divider-beam" -> DividerStyle.BEAM
+                "settings-divider-animated" -> DividerStyle.EQUALIZER
+                else -> initial.divider
+            }
+        ).let { selected ->
             if (selected.divider in staticDividerStyles) selected.selectStaticDivider(selected.divider) else selected
         })
     }
@@ -855,6 +867,12 @@ internal fun PlayerLabel(text: String, modifier: Modifier, size: Float, alignmen
 
 @Composable
 private fun ClockPane(referencePreview: Boolean, modifier: Modifier, settings: PlayerSettings) {
+    if (settings.clockType == ClockType.ANALOG) {
+        BoxWithConstraints(modifier) {
+            AnalogClock(settings.analogClock, PlayerGrid(maxWidth.value, maxHeight.value), referencePreview)
+        }
+        return
+    }
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(referencePreview) {
         if (!referencePreview) while (true) { now = Date(); delay(1000) }

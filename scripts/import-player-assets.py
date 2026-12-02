@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Convert the supplied SVGs to Android vectors. Requires Inkscape, a JDK, and resolved Gradle dependencies."""
 import argparse
+from copy import deepcopy
 import shutil
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ ET.register_namespace('', 'http://www.w3.org/2000/svg')
 ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--group', choices=('main-player', 'menu-page', 'track-menu', 'shared', 'playlists-screen', 'track-collections', 'folders-screen', 'long-press', 'queue-screen', 'settings-screen', 'welcome-onboarding', 'library-scan-onboarding', 'app-drawer', 'about-sreen', 'animated-dividers'), help='Import only one asset directory')
+parser.add_argument('--group', choices=('main-player', 'menu-page', 'track-menu', 'shared', 'playlists-screen', 'track-collections', 'folders-screen', 'long-press', 'queue-screen', 'settings-screen', 'welcome-onboarding', 'library-scan-onboarding', 'app-drawer', 'about-sreen', 'animated-dividers', 'analog-clocks'), help='Import only one asset directory')
 parser.add_argument('--asset', help='Import only this SVG stem, for example no-album-art')
 args = parser.parse_args()
 
@@ -34,13 +35,98 @@ if not jars:
     raise SystemExit('Run ./gradlew assembleDebug first to resolve the Android build tools.')
 classpath = ':'.join(jars)
 subprocess.run(['javac', '-cp', classpath, '-d', str(WORK), str(ROOT / 'scripts/ConvertPlayerSvg.java')], check=True)
+
+
+def import_analog_clock(source):
+    svg = '{http://www.w3.org/2000/svg}'
+    label = '{http://www.inkscape.org/namespaces/inkscape}label'
+    root = ET.parse(source).getroot()
+    layer = root.find(f'{svg}g')
+    detailed = source.stem == 'analog-clock-detailed'
+    moving_parts = ('hour-hand', 'minute-hand', 'second-hand', 'center-dot')
+    groups = [layer]
+    if detailed:
+        # The dial and hands can sit inside a transformed group within the layer.
+        parents = {child: parent for parent in layer.iter() for child in parent}
+        hour_hand = next(part for part in layer.iter() if part.get(label) == 'hour-hand')
+        group = parents[hour_hand]
+        while group is not layer:
+            groups.insert(1, group)
+            group = parents[group]
+    clock = groups[-1]
+    parts = {}
+    for part in clock:
+        name = part.get(label) or part.get('id')
+        if detailed and name not in moving_parts:
+            continue
+        if name in parts:
+            raise ValueError(f'{source.name}: duplicate clock part {name}')
+        parts[name] = part
+    view_box = root.attrib['viewBox']
+    _, _, width, height = view_box.split()
+    if detailed:
+        face = tuple(part for part in clock if part.get(label) not in moving_parts)
+    elif source.stem == 'analog-clock-clear':
+        face = (parts['dial'],)
+    else:
+        face = (parts['dial'], parts['center-dot'])
+    layers = {'face': face, 'hour_hand': (parts['hour-hand'],), 'minute_hand': (parts['minute-hand'],)}
+    if detailed or source.stem == 'analog-clock-clear':
+        layers['center_dot'] = (parts['center-dot'],)
+    if 'second-hand' in parts:
+        layers['second_hand'] = (parts['second-hand'],)
+    for suffix, elements in layers.items():
+        # Keep the shared viewport and the source transform around the dial and hands.
+        drawable = ET.Element(f'{svg}svg', viewBox=view_box, width=width, height=height)
+        definitions = root.find(f'{svg}defs')
+        raster_face = detailed and suffix == 'face'
+        if definitions is not None and len(definitions) and (not detailed or raster_face):
+            drawable.append(deepcopy(definitions))
+        group = drawable
+        for source_group in groups:
+            attributes = {key: value for key, value in source_group.attrib.items() if key != label}
+            group = ET.SubElement(group, f'{svg}g', attributes)
+        group.extend(deepcopy(elements))
+        if source.stem == 'analog-clock-clear':
+            # These clipped raster fragments only affect the color of a few tick edges.
+            for element in group.iter():
+                for image in element.findall(f'{svg}image'):
+                    element.remove(image)
+        for element in group.iter():
+            element.attrib.pop(label, None)
+        stem = f'{source.stem.replace("-", "_")}_{suffix}'
+        prepared = WORK / f'{stem}.svg'
+        ET.ElementTree(drawable).write(prepared, encoding='utf-8', xml_declaration=True)
+        if raster_face:
+            # Keep Inkscape's rendering of the dial's elliptical highlights and gradients.
+            target = DEST.parent / 'drawable-nodpi' / f'{stem}.png'
+            target.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(['inkscape', str(prepared), '--export-type=png',
+                            '--export-width=1344', '--export-background-opacity=0',
+                            f'--export-filename={target}'], check=True)
+            print(target.relative_to(ROOT))
+            continue
+        if next(group.iter(f'{svg}text'), None) is not None:
+            outlined = WORK / f'{stem}_outlined.svg'
+            subprocess.run(['inkscape', str(prepared), '--export-text-to-path', '--export-plain-svg',
+                            '--export-type=svg', f'--export-filename={outlined}'], check=True)
+            prepared = outlined
+        target = DEST / f'{stem}.xml'
+        subprocess.run(['java', '-cp', f'{WORK}:{classpath}', 'ConvertPlayerSvg', str(prepared), str(target)], check=True)
+        print(target.relative_to(ROOT))
+
+
 for source in sorted((ROOT / 'design/assets').rglob('*.svg')):
     # Branding has separate adaptive layers and legacy PNG exports.
     if source.parent.name == 'logo-brand':
         continue
-    if args.group and source.parent.name != args.group:
+    analog_clock = source.parent.parent.name == 'analog-clocks'
+    if args.group and (('analog-clocks' if analog_clock else source.parent.name) != args.group):
         continue
     if args.asset and source.stem != args.asset:
+        continue
+    if analog_clock:
+        import_analog_clock(source)
         continue
     if source.parent.name == 'settings-screen' and source.stem == 'Law-gradient':
         # Android vectors cannot preserve the transformed elliptical radial gradients.

@@ -31,11 +31,12 @@ import kotlin.math.roundToInt
 
 internal data class AppearanceDropdown(
     val grid: PlayerGrid,
-    val settings: PlayerSettings,
+    val title: String,
+    val options: List<String>,
+    val selectedIndex: Int,
     val anchor: IntOffset,
     val onDismiss: () -> Unit,
-    val onChange: (PlayerSettings) -> Unit,
-    val divider: Boolean = false
+    val onSelect: (Int) -> Unit
 )
 
 internal val LocalAppearanceDropdownHost = staticCompositionLocalOf<(AppearanceDropdown?) -> Unit> { {} }
@@ -43,26 +44,29 @@ internal val LocalAppearanceDropdownHost = staticCompositionLocalOf<(AppearanceD
 @Composable
 internal fun AppearanceTypeSelector(
     grid: PlayerGrid,
-    settings: PlayerSettings,
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
-    onChange: (PlayerSettings) -> Unit,
-    divider: Boolean = false
+    onSelect: (Int) -> Unit
 ) {
     var anchor by remember { mutableStateOf(IntOffset.Zero) }
     val host = LocalAppearanceDropdownHost.current
-    val change by rememberUpdatedState(onChange)
+    val select by rememberUpdatedState(onSelect)
     val expand by rememberUpdatedState(onExpandedChange)
-    DisposableEffect(expanded, anchor, grid.scale, settings, host, divider) {
-        host(if (expanded) AppearanceDropdown(grid, settings, anchor, { expand(false) }, { change(it) }, divider) else null)
-        onDispose { host(null) }
+    if (expanded) {
+        DisposableEffect(anchor, grid.scale, title, options, selectedIndex, host) {
+            host(AppearanceDropdown(grid, title, options, selectedIndex, anchor, { expand(false) }, { select(it) }))
+            onDispose { host(null) }
+        }
     }
     val shape = RoundedCornerShape((61f * grid.scale).dp)
     Box(grid.place(110f, 400f, 780f, 122f).onGloballyPositioned {
         val position = it.positionInRoot()
         anchor = IntOffset(position.x.roundToInt(), position.y.roundToInt())
     }.clip(shape).border((2.5f * grid.scale).dp, Color.White, shape)) {
-        AppearanceTypeHeader(grid.scale, settings, expanded, divider) { onExpandedChange(!expanded) }
+        AppearanceTypeHeader(grid.scale, options[selectedIndex], expanded) { onExpandedChange(!expanded) }
     }
 }
 
@@ -70,12 +74,11 @@ internal fun AppearanceTypeSelector(
 @Composable
 internal fun AppearanceDropdownOverlay(dropdown: AppearanceDropdown) {
     val s = dropdown.grid.scale
-    val settings = dropdown.settings
     val anchor = dropdown.anchor
     val density = LocalDensity.current
     val shape = RoundedCornerShape((61f * s).dp)
     BackHandler(onBack = dropdown.onDismiss)
-    Box(Modifier.fillMaxSize().semantics { paneTitle = if (dropdown.divider) "Divider type" else "Background type" }.pointerInput(dropdown.onDismiss) {
+    Box(Modifier.fillMaxSize().semantics { paneTitle = dropdown.title }.pointerInput(dropdown.onDismiss) {
         detectTapGestures { dropdown.onDismiss() }
     }) {
         // Keep the shared Back control above the touch shield for long-press return.
@@ -86,19 +89,20 @@ internal fun AppearanceDropdownOverlay(dropdown: AppearanceDropdown) {
             MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
                 PlayerGrid(1000f * s, 1236f * s), 55f, 20f, 172f, 172f, dropdown.onDismiss)
         }
-        Column(Modifier.offset { anchor }.size((780f * s).dp, (620f * s).dp).clip(shape)
+        val height = 620f + (dropdown.options.size - 3) * 97f
+        Column(Modifier.offset { anchor }.size((780f * s).dp, (height * s).dp).clip(shape)
             .background(Color.Black).border((2.5f * s).dp, Color.White, shape)
             .pointerInput(Unit) { detectTapGestures {} }) {
-            AppearanceTypeHeader(s, settings, true, dropdown.divider, dropdown.onDismiss)
+            AppearanceTypeHeader(s, dropdown.options[dropdown.selectedIndex], true, dropdown.onDismiss)
             Spacer(Modifier.height((8f * s).dp))
             Column(Modifier.fillMaxWidth().selectableGroup()) {
-                (if (dropdown.divider) DividerType.entries.map { it.label } else listOf(settings.solidBackgroundLabel, "Gradient", "Album art")).forEachIndexed { index, label ->
-                    val selected = if (dropdown.divider) index == settings.dividerType.ordinal else index == settings.backgroundType.ordinal
+                dropdown.options.forEachIndexed { index, label ->
+                    val selected = index == dropdown.selectedIndex
                     Row(Modifier.fillMaxWidth().height((97f * s).dp)
                         .clip(RoundedCornerShape((8f * s).dp))
                         .background(if (selected) Color(0xff333333) else Color.Transparent)
                         .selectable(selected, role = Role.RadioButton) {
-                            dropdown.onChange(if (dropdown.divider) settings.selectDividerType(DividerType.entries[index]) else settings.selectBackgroundType(BackgroundType.entries[index]))
+                            dropdown.onSelect(index)
                             dropdown.onDismiss()
                         }.padding(horizontal = (55f * s).dp), verticalAlignment = Alignment.CenterVertically) {
                         PlayerLabel(label, Modifier.weight(1f).fillMaxHeight(), 40f * s, Alignment.CenterStart)
@@ -112,16 +116,12 @@ internal fun AppearanceDropdownOverlay(dropdown: AppearanceDropdown) {
 }
 
 @Composable
-private fun AppearanceTypeHeader(s: Float, settings: PlayerSettings, expanded: Boolean, divider: Boolean, onToggle: () -> Unit) {
+private fun AppearanceTypeHeader(s: Float, label: String, expanded: Boolean, onToggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().height((122f * s).dp)
         .clickable(role = Role.Button, onClick = onToggle)
         .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
         .padding(horizontal = (55f * s).dp), verticalAlignment = Alignment.CenterVertically) {
-        PlayerLabel(if (divider) settings.dividerType.label else when (settings.backgroundType) {
-            BackgroundType.SOLID -> settings.solidBackgroundLabel
-            BackgroundType.GRADIENT -> "Gradient"
-            BackgroundType.ALBUM_ART -> "Album art"
-        },
+        PlayerLabel(label,
             Modifier.weight(1f).fillMaxHeight(), 40f * s, Alignment.CenterStart)
         Image(painterResource(R.drawable.settings_drop_down), null, Modifier.size((34f * s).dp, (20f * s).dp))
     }
