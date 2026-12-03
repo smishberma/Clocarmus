@@ -19,6 +19,10 @@ internal enum class BackgroundType { SOLID, GRADIENT, ALBUM_ART }
 
 // Keep SEGMENTED as the stored key so existing LCD selections survive the font redesign.
 internal enum class ClockStyle(val label: String) { DEFAULT("Default"), VERTICAL("Vertical"), SEGMENTED("LCD"), DOT_MATRIX("Dot matrix") }
+internal enum class ClockType(val label: String) { DIGITAL("Digital (Default)"), ANALOG("Analog") }
+internal enum class AnalogClockStyle(val label: String) {
+    CLASSIC("Classic"), CLEAR_MINIMAL("Clear minimal"), DETAILED("Detailed")
+}
 // Preserve stored keys so existing divider selections keep their appearance.
 internal enum class DividerStyle(val label: String) { HIDDEN("None (Default)"), DEFAULT("Line"), DOTTED("Dotted"), SQUIGGLY("Squiggly"), BEAM("Beam"), EQUALIZER("Vertical visualizer"), COLOR_LINE("Color line") }
 
@@ -39,8 +43,15 @@ internal data class PlayerSettings(
     val gradientBackground: PlayerBackground = background.takeIf { it.gradientAsset != null } ?: PlayerBackground.GRADIENT_DEFAULT,
     val staticDivider: DividerStyle = divider.takeIf { it in staticDividerStyles } ?: DividerStyle.DEFAULT,
     val animatedDivider: DividerStyle = divider.takeIf { it in animatedDividerStyles } ?: DividerStyle.EQUALIZER,
-    val blurAlbumArt: Boolean = false
+    val blurAlbumArt: Boolean = false,
+    val clockType: ClockType = ClockType.DIGITAL,
+    val analogClock: AnalogClockStyle = AnalogClockStyle.CLASSIC
 ) {
+    fun resetClock(): PlayerSettings = copy(
+        clockType = ClockType.DIGITAL, clock = ClockStyle.DEFAULT, twentyFourHour = false,
+        analogClock = AnalogClockStyle.CLASSIC
+    )
+
     val dividerType: DividerType
         get() = when (divider) {
             DividerStyle.HIDDEN -> DividerType.NONE
@@ -122,13 +133,16 @@ internal fun loadPlayerSettings(prefs: SharedPreferences): PlayerSettings {
             choice("solidBackground", PlayerBackground.entries.filter { it.gradientAsset == null && it != PlayerBackground.ALBUM_ART }.toTypedArray(), PlayerBackground.DEFAULT),
         if (background.gradientAsset != null) background else
             choice("gradientBackground", PlayerBackground.entries.filter { it.gradientAsset != null }.toTypedArray(), PlayerBackground.GRADIENT_DEFAULT), rememberedDivider, rememberedAnimation,
-        prefs.getBoolean("blurAlbumArt", false))
+        prefs.getBoolean("blurAlbumArt", false),
+        choice("clockType", ClockType.entries.toTypedArray(), ClockType.DIGITAL),
+        choice("analogClock", AnalogClockStyle.entries.toTypedArray(), AnalogClockStyle.CLASSIC))
 }
 internal fun savePlayerSettings(prefs: SharedPreferences, settings: PlayerSettings) {
     prefs.edit().putBoolean("autoplay", settings.autoplay).putBoolean("statusBar", settings.statusBar)
         .putBoolean("disableFade", settings.disableFade).putString("background", settings.background.name)
         .putString("solidBackground", settings.solidBackground.name).putString("gradientBackground", settings.gradientBackground.name)
         .putString("clock", settings.clock.name).putBoolean("twentyFourHour", settings.twentyFourHour)
+        .putString("clockType", settings.clockType.name).putString("analogClock", settings.analogClock.name)
         .putString("dividerType", settings.dividerType.name).putString("staticDivider", settings.staticDivider.name)
         .putString("animatedDivider", settings.animatedDivider.name)
         .putBoolean("blurAlbumArt", settings.blurAlbumArt)

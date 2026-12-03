@@ -204,3 +204,33 @@ The supplied calendar is reused in Menu and the Years heading. No separate press
 variant was supplied. Existing categories, labels, Back, Settings and shared controls
 retain their assets and geometry. The two menu references are captured with
 `--screen menu` and `--screen menu-years` in `scripts/compare-main-player.py`.
+
+## Analog clocks
+
+The [Classic source SVG](assets/analog-clocks/analog-clock01/analog-clock01.svg)
+keeps the dial, center dot, and hands in a single Inkscape layer. Regenerate the
+face and individual hand vectors with `python3 scripts/import-player-assets.py --group analog-clocks`.
+Each output uses the source viewport. The app tints the artwork white and rotates
+the hands around the center dot, accounting for their starting angles in the SVG.
+
+The [Clear minimal source SVG](assets/analog-clocks/analog-clock-clear/analog-clock-clear.svg)
+uses the same importer. Install Inter Medium before regenerating it so Inkscape
+outlines the numerals in the supplied font. The importer removes clipped raster
+fragments that only affect tick-edge color and exports the center dot separately.
+The app uses the original colors and draws the center dot above the moving hands.
+
+The [Detailed source SVG](assets/analog-clocks/analog-clock-detailed/analog-clock-detailed.svg)
+uses Inter Medium and several transformed elliptical gradients. The importer
+renders its fixed dial as a 1344px transparent PNG, at twice the reference
+display size, to preserve the gradients and highlights. The moving hands
+and center dot are separate vectors with the same viewport. The importer
+preserves enclosing group transforms when it separates the dial and hands.
+
+For future faces, use one clock SVG per folder with a shared layer and separate
+objects labeled `dial`, `center-dot`, `hour-hand`, `minute-hand`, and, if present,
+`second-hand`. Keep the rotation point at the center dot. Point each hand at
+12 o’clock to simplify rotation. The app uses a fixed 10:30:15 in the debug preview.
+Use `python3 scripts/compare-main-player.py --screen player-analog-clock --install`
+to compare the shared analog layout with the player reference.
+Add `--analog-style clear-minimal` or `--analog-style detailed` to capture that face
+against the same layout reference.
