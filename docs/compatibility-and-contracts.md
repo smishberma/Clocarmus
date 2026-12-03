@@ -327,10 +327,11 @@ process-kill/power-loss acceptance remain pending.
 
 ### Menu pages and Years collections
 
-Menu keeps the original six categories on page one and Years on page two. Horizontal
-paging is bounded; only the category area moves. Dots select either page, while
-Settings and shared controls stay fixed. Opening Menu from the player resets to
-page one; returning from a destination retains its originating page.
+Menu places Years at the bottom right of page one and Folders at the top left of
+page two. Horizontal paging is bounded and only the category area moves. Dots
+select either page, while Settings and shared controls stay fixed. Opening Menu
+from the player resets to page one. Returning from a destination retains its
+originating page.
 
 Years groups each track's own release year through the existing release-year parser,
 including full date values. Numeric years sort newest first, followed by Unknown

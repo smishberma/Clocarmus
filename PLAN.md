@@ -147,10 +147,10 @@ Agreed on 2026-11-29. References: `design/screens/menu-screen/menu-screen-redesi
 
 #### Paged menu
 
-- Keep the existing six entries on page one: All Tracks, Artists, Albums, Playlists, Genres, Folders. Page two contains Years in the top-left position as shown. User adjustment on 2026-11-29: move the category panel on both pages up 30 reference-grid pixels overall (initially up 80, then down 50), preserving its internal spacing and styling; paging dots, Settings and shared controls retain their positions.
+- Page one contains All Tracks, Artists, Albums, Playlists, Genres, and Years. Years occupies the bottom-right slot and Folders occupies the top-left slot on page two, following the 2026-12-03 swap. The category panel on both pages sits 30 reference-grid pixels above its original position, with paging dots, Settings and shared controls in their established positions.
 - Add two paging dots beneath the icon area. Support horizontal swipes and tapping either dot, highlight the active page, and stop at the first/last page without wrapping.
 - Only the icon-page area moves. Settings remains fixed beneath the dots and accessible on both pages. Reuse shared Back, volume, clock, transport, transitions, fixed split, and RHD placement; do not duplicate or reposition shared controls based on page selection.
-- Opening Menu anew from the main player starts on page one. Back from Years restores Menu page two; returning from a menu destination preserves its originating menu page. Paging does not start playback or arm browsing return.
+- Opening Menu anew from the main player starts on page one. Returning from a menu destination restores its originating page. Paging does not start playback or arm browsing return.
 
 #### Years and year tracks
 
@@ -160,7 +160,7 @@ Agreed on 2026-11-29. References: `design/screens/menu-screen/menu-screen-redesi
 - Reuse existing track indicators, scrolling, long-text behavior, and long-press Track Options. Selecting a track queues the displayed year collection (or matching search subset), preserving the user's shuffle setting and following existing collection/Genuine Shuffle rules; do not introduce a separate playback path.
 - Opening Years or a year does not arm automatic return. Selecting a track uses the existing 15-second inactivity return rules, including cancellation during search/editing/popups.
 - Search on the Years list matches year labels, including Unknown year. Search within year tracks matches song titles in that year only. Selecting a filtered track queues all matching tracks in that year under the existing search playback rules.
-- Ordinary app Back and Android Back follow year Tracks > Years > Menu page two, subject to existing search-dismissal precedence. Preserve query, scroll, and last-selected year within the session; keep track-browser state scoped per year. Long-pressing Back returns directly to the main player.
+- Ordinary app Back and Android Back follow year Tracks > Years > Menu page one, subject to existing search-dismissal precedence. Preserve query, scroll, and last-selected year within the session; keep track-browser state scoped per year. Long-pressing Back returns directly to the main player.
 - Use “No years found” for an empty Years list and “No tracks found” for an empty year's track list, including empty search results. Preserve the shared clock and controls in empty states.
 
 Implementation validation (2026-11-29): debug build, Android test APK assembly,
@@ -1587,8 +1587,8 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 
 ### Menu paging and Years browser acceptance
 
-- Compare both menu references: first-page six icons, second-page top-left Years icon, two active/inactive dots, and fixed Settings shortcut on both pages. Verify horizontal swipes, dot taps, no wrapping, shared control positions, and RHD behavior.
-- Verify a new Menu opening from the player starts at page one, while Back from Years returns to page two. Paging and browsing alone do not arm automatic return or start playback.
+- Compare both pages against the original layout references, accounting for Years in the first-page bottom-right slot and Folders in the second-page top-left slot. Verify horizontal swipes, dot taps, no wrapping, fixed Settings and shared control positions, and RHD behavior.
+- Verify a new Menu opening from the player starts at page one. Back from Years returns to page one and Back from Folders returns to page two. Paging and browsing alone do not arm automatic return or start playback.
 - Group tracks from multiple sources by their own Year metadata; verify newest-first numeric order, full-date extraction, correct counts, distinct file copies, and Unknown year last for missing/invalid tags.
 - Open a year and verify TRACKS/year headings, alphabetical track titles, Artist - Album subtitles, shared Track Options, and existing queue/shuffle behavior.
 - Search year labels and then year-scoped song titles; verify selection queues the matching year-track subset and queries do not leak between years. Check retained scroll, selection, Back hierarchy, search-dismissal precedence, and long-press Back.

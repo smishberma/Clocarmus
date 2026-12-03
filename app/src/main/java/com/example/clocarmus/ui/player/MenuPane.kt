@@ -55,9 +55,10 @@ internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack
                 MenuCategory("Albums", "ALBUMS", R.drawable.menu_albums, R.drawable.menu_albums_pressed, pageGrid, 856f, 20f, 183f, onDestination)
                 MenuCategory("Playlists", "PLAYLISTS", R.drawable.menu_playlists, R.drawable.menu_playlists_pressed, pageGrid, 171f, 366f, 534f, onDestination)
                 MenuCategory("Genres", "GENRES", R.drawable.menu_genres, R.drawable.menu_genres_pressed, pageGrid, 508f, 366f, 534f, onDestination)
-                MenuCategory("Folders", "FOLDERS", R.drawable.menu_folders, R.drawable.menu_folders_pressed, pageGrid, 856f, 366f, 534f, onDestination)
-            } else {
                 MenuCategory("Years", "YEARS", R.drawable.menu_years_icon, R.drawable.menu_years_icon,
+                    pageGrid, 856f, 366f, 534f, onDestination)
+            } else {
+                MenuCategory("Folders", "FOLDERS", R.drawable.menu_folders, R.drawable.menu_folders_pressed,
                     pageGrid, 171f, 20f, 183f, onDestination)
             }
         }
