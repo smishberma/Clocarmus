@@ -70,11 +70,12 @@ internal class PlaybackController(
                     .map { it.id }
             }
             if (library.sourceConfiguration.value?.let(::matches) != true) return@launch
-            if (ids.isEmpty()) return@launch // Consumed even when a later import adds tracks.
+            val included = ids.filterNot(library.state.value.filteredOutIds::contains)
+            if (included.isEmpty()) return@launch // Consumed even when a later import adds tracks.
             initialSelectionJob = null
             settingCollection = true
-            bindCollection(ShuffleCollection(kind = "snapshot"), ids)
-            queue = TrackQueue.fromTracks(ids, ids.first())
+            bindCollection(ShuffleCollection(kind = "snapshot"), included)
+            queue = TrackQueue.fromTracks(included, included.first())
             shuffleState.value = false
             orderingRequested = false
             freshSelection = false
@@ -212,7 +213,7 @@ internal class PlaybackController(
     private var queue by queueState
     private var playing by playingState
     private var position by positionState
-    private val available: (String) -> Boolean = { id -> library.state.value.byId[id]?.availability == Availability.AVAILABLE }
+    private val available: (String) -> Boolean = { id -> library.state.value.tracksById[id]?.available == true }
     private data class PendingCheckpoint(val generation: Long, val checkpoint: PlaybackCheckpoint)
     private val writeGeneration = AtomicLong()
     private val writeMutex = Mutex()
@@ -254,6 +255,7 @@ internal class PlaybackController(
             }
             allowCheckpoint = saved.isSuccess || revision != initialRevision
             loaded = true
+            applyFolderFilter(library.state.value.filteredOutIds)
             restorationReady.complete(Unit)
             // A corrupt snapshot must remain available for diagnosis until a real command changes state.
             if (saved.isSuccess) schedule()
@@ -281,9 +283,10 @@ internal class PlaybackController(
         scope.launch {
             var previousAvailability = emptySet<String>()
             library.state.collect { snapshot ->
+                applyFolderFilter(snapshot.filteredOutIds)
                 if (snapshot.ready) refreshCollection(snapshot)
                 val scopeIds = queue.entries.mapTo(HashSet()) { it.trackId }
-                val availability = snapshot.records.filter { it.id in scopeIds && it.availability == Availability.AVAILABLE }.mapTo(HashSet()) { it.id }
+                val availability = scopeIds.filterTo(hashSetOf()) { snapshot.tracksById[it]?.available == true }
                 if (availability != previousAvailability) {
                     previousAvailability = availability
                     invalidateShuffle()
@@ -291,7 +294,7 @@ internal class PlaybackController(
                 }
                 if (snapshot.ready && queue.current != null && !available(queue.current!!.trackId)) {
                     playing = false // Drive/access recovery never resumes audio.
-                    if (snapshot.records.none { it.id == queue.current?.trackId }) {
+                    if (queue.current?.trackId !in snapshot.byId) {
                         queue = queue.copy(currentId = null, stopAfterId = null, resumeAfterStop = false)
                         position = 0f
                     }
@@ -351,21 +354,37 @@ internal class PlaybackController(
             ShuffleSession(collection, retained, generatedOrder, lastAudible, orderingRequested, freshSelection, generatedRevision), remainderAdvancePending, remainderAdvanceAutomatic)))
     }
 
+    private fun applyFolderFilter(excluded: Set<String>) {
+        val next = queue.excludingTracks(excluded, available)
+        if (next == queue) return
+        val changedCurrent = next.currentId != queue.currentId
+        queue = next
+        orderingRequested = false
+        freshSelection = false
+        if (changedCurrent) {
+            releaseEngine()
+            position = 0f
+            if (next.current == null) playing = false
+        }
+        checkpoint()
+    }
+
     /** Browser selection captures an unshuffled snapshot; ordering work belongs to this owner. */
     fun selectCollection(ids: List<String>, selected: String, source: ShuffleCollection = ShuffleCollection()) {
         cancelInitialSelection()
         if (selected !in ids || !available(selected)) { notice = "Track unavailable"; return }
         artworkSelection = ArtworkSelectionTiming(artworkSelection.revision + 1)
         settingCollection = true
-        bindCollection(source, ids.toList())
+        val included = ids.filterNot(library.state.value.filteredOutIds::contains)
+        bindCollection(source, included)
         generatedOrder = emptyList()
         shuffleBoundary = false
         remainderAdvancePending = false
-        queue = TrackQueue.fromTracks(ids, selected)
+        queue = TrackQueue.fromTracks(included, selected)
         if (shuffleState.value) {
             // A browser-selected opening pins the chosen occurrence at the start of the session.
             val current = queue.current!!
-            val availableIds = library.state.value.records.filter { it.availability == Availability.AVAILABLE }.mapTo(HashSet()) { it.id }
+            val availableIds = included.filterTo(hashSetOf(), available)
             queue = queue.copy(entries = listOf(current) + queue.entries.filter { it.id != current.id && it.trackId in availableIds },
                 consumedIds = emptySet())
         }
@@ -511,9 +530,8 @@ internal class PlaybackController(
         val original = kind == ShufflePreparationKind.ORIGINAL
         val scopeIds = if (original) emptySet() else
             (if (kind == ShufflePreparationKind.PASS) queue.entries + sourceEntries else queue.entries).mapTo(HashSet()) { it.trackId }
-        val records = library.state.value.byId
         val input = ShufflePreparationInput(queue, kind,
-            scopeIds.filterTo(HashSet()) { records[it]?.availability == Availability.AVAILABLE },
+            scopeIds.filterTo(HashSet(), available),
             if (original || (kind == ShufflePreparationKind.REMAINDER && !freshSelection)) emptyList() else historicalOrder,
             if (kind == ShufflePreparationKind.PASS) lastAudible else null,
             if (kind == ShufflePreparationKind.PASS) sourceEntries else queue.originalEntries,

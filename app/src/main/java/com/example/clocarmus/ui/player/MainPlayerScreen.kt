@@ -22,6 +22,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,6 +64,11 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.clocarmus.R
+import com.example.clocarmus.library.FolderFilter
+import com.example.clocarmus.library.folderFilterPaths
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import com.example.clocarmus.ui.theme.InterFontFamily
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -93,6 +99,37 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val fixture = referencePreview || menuPreview || tracksPreview || artistsPreview != null || albumsPreview != null || playlistsPreview != null || genresPreview != null || collectionsPreview != null || foldersPreview != null || settingsPreview != null || queuePreview
     val repository = remember { (context.applicationContext as com.example.clocarmus.ClocarmusApplication).library }
     val librarySnapshot by repository.state.collectAsState()
+    val filterPreview = if (referencePreview) (context as? com.example.clocarmus.MainActivity)
+        ?.intent?.getStringExtra("filter_preview") else null
+    val previewFolders = remember {
+        folderFilterPaths(listOf(
+            FolderEntry("music", "Music 01"),
+            FolderEntry("a", "Subfolder A", "music"),
+            FolderEntry("a1", "Archive", "a"),
+            FolderEntry("b", "Subfolder B", "music"),
+            FolderEntry("oriental", "Music oriental", "music"),
+            FolderEntry("oriental1", "Albums", "oriental")
+        ))
+    }
+    var previewFilter by remember {
+        mutableStateOf(FolderFilter("music", enabled = filterPreview in setOf("enabled", "active"))
+            .checkBranch(listOf("b"), false).checkBranch(listOf("oriental"), false))
+    }
+    val appliedFilter = if (fixture) previewFilter else librarySnapshot.folderFilter
+    var filterDraftJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val filterDraft by remember(appliedFilter) {
+        derivedStateOf {
+            FolderFilter.decode(filterDraftJson)?.takeIf { it.source == appliedFilter.source } ?: appliedFilter
+        }
+    }
+    var filterSaving by remember { mutableStateOf(false) }
+    var filterOpen by rememberSaveable { mutableStateOf(filterPreview in setOf("enabled", "disabled")) }
+    val openFilter: () -> Unit = {
+        if (!filterOpen) {
+            filterDraftJson = null
+            filterOpen = true
+        }
+    }
     val activity = context as? com.example.clocarmus.MainActivity
     val launcher = activity?.launcher
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
@@ -267,6 +304,12 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val initialSelectedId = if (foldersPreview == "folder-directory") "folder:alley" else if (genresPreview == "genre-tracks") "genre:track:2" else if (artistsPreview == "artist-tracks") "artist:Ripple:18" else if (albumsPreview == "album-tracks") "album:Saffron:3" else if (playlistsPreview == "playlist-favorites") "playlist:Love" else if (playlistsPreview in setOf("playlist-added", "playlist-custom")) "playlist:Ripple" else demoPlayerTrack.id
     var queue by if (!fixture) playback!!.queueState else remember { mutableStateOf(if (resetPending) TrackQueue() else if (queuePreview) TrackQueue.fromTracks(demoTracks.map { it.id }, "Pebble") else TrackQueue.fromTracks(
         listOf(initialSelectedId) + demoTracks.map { it.id }.filterNot { it == initialSelectedId }, initialSelectedId, shuffle)) }
+    LaunchedEffect(queueOpen) {
+        if (queueOpen) {
+            withFrameNanos { }
+            queueScroll.scrollToItem(queue.currentIndex.coerceAtLeast(0))
+        }
+    }
     val selectedTrackId = queue.current?.trackId
     val selectedTrack = playlistTracks.firstOrNull { it.id == selectedTrackId }?.let { track ->
         // Explicit debug fixture, separate from the embedded-only runtime artwork path.
@@ -277,12 +320,6 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val albumArtBackground = rememberAlbumArtBackground(
         settings.backgroundType == BackgroundType.ALBUM_ART, selectedTrackId, selectedTrack?.artworkPath,
         if (fixture) ArtworkSelectionTiming() else playback!!.artworkSelection)
-    LaunchedEffect(librarySnapshot.version, librarySnapshot.ready, selectedTrackId) {
-        if (!fixture && librarySnapshot.ready && selectedTrackId != null) {
-            if (selectedTrack == null) { playing = false }
-            else if (!selectedTrack.available) playing = false
-        }
-    }
     val selectedTitle = selectedTrack?.title
     val duration = selectedTrack?.durationSeconds?.takeIf { it > 0 }?.toFloat()
     var seekPreview by remember(queue.currentId, duration) { mutableStateOf<Float?>(null) }
@@ -300,7 +337,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             TrackBrowserResults(allTracks.filter { it.title.contains(trackQuery, ignoreCase = true) }, trackQuery)
         }
     }
-    val visibleTracks = trackResults?.tracks.orEmpty()
+    val visibleTracks = remember(trackResults, librarySnapshot.filteredOutIds) {
+        trackResults?.tracks.orEmpty().filterNot { it.id in librarySnapshot.filteredOutIds }
+    }
     var previousTrackQuery by rememberSaveable { mutableStateOf(trackQuery) }
     LaunchedEffect(trackResults?.query) {
         val completedQuery = trackResults?.query ?: return@LaunchedEffect
@@ -349,6 +388,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     var optionsOccurrence by rememberSaveable { mutableStateOf<String?>(null) }
     var optionsTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var infoRequest by rememberSaveable { mutableStateOf<TrackInfoRequest?>(null) }
+    var infoScroll by rememberSaveable(stateSaver = ScrollState.Saver) { mutableStateOf(ScrollState(0)) }
+    val openInfo: (TrackInfoRequest) -> Unit = { request ->
+        infoScroll = ScrollState(0)
+        infoRequest = request
+    }
     var optionsCollections by rememberSaveable { mutableStateOf(false) }
     var optionsCompleted by rememberSaveable { mutableIntStateOf(0) }
     var collectionsTarget by remember { mutableStateOf(if (collectionsPreview != null && collectionsPreview != "collections-member") selectedTrackId else null) }
@@ -365,7 +409,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             collectionsTarget = null; collectionNaming = false; collectionDraft = ""
         }
     }
-    BackHandler(enabled = collectionsOpen && optionsTarget == null) {
+    BackHandler(enabled = !filterOpen && collectionsOpen && optionsTarget == null) {
         if (collectionNaming) { collectionNaming = false; collectionDraft = "" } else closeCollections()
     }
     var dialog by remember { mutableStateOf<String?>(null) }
@@ -373,7 +417,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     var searchOwner by remember { mutableStateOf<PlayerPaneDestination?>(null) }
     var playlistEditing by remember { mutableStateOf(false) }
     var editingOwner by remember { mutableStateOf<PlayerPaneDestination?>(null) }
-    val browsingReturn = rememberBrowsingReturnInactivity(menuOpen, suspended = dialog != null || searchOpen || playlistEditing || optionsTarget != null || infoRequest != null) {
+    val browsingReturn = rememberBrowsingReturnInactivity(menuOpen, suspended = filterOpen || dialog != null || searchOpen || playlistEditing || optionsTarget != null || infoRequest != null) {
         queueOpen = false
         tracksOpen = false
         browserStack = arrayListOf()
@@ -388,16 +432,70 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     LaunchedEffect(trackScroll, browsingReturn) {
         snapshotFlow { trackScroll.firstVisibleItemIndex to trackScroll.firstVisibleItemScrollOffset }.collect { browsingReturn.interaction() }
     }
+    val returnToPlayer: () -> Unit = {
+        browsingReturn.cancel()
+        drawerOpen = false
+        collectionNaming = false
+        collectionDraft = ""
+        optionsCollections = false
+        infoRequest = null
+        optionsTarget = null
+        optionsOccurrence = null
+        queueOpen = false
+        collectionsTarget = null
+        dialog = null
+        searchOpen = false
+        playlistEditing = false
+        browserStack = arrayListOf()
+        tracksOpen = false
+        menuOpen = false
+    }
+    val leaveFilter: (Boolean) -> Unit = leave@{ toPlayer ->
+        if (filterSaving) return@leave
+        val next = filterDraft
+        val close = {
+            filterOpen = false
+            filterDraftJson = null
+            if (toPlayer) returnToPlayer()
+        }
+        when {
+            next == appliedFilter -> close()
+            fixture -> { previewFilter = next; close() }
+            else -> {
+                filterSaving = true
+                settingsScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    withContext(NonCancellable) {
+                        try {
+                            repository.applyFolderFilter(next)
+                            val excluded = repository.state.value.filteredOutIds
+                            if (infoRequest?.trackId in excluded) infoRequest = null
+                            if (optionsTarget in excluded) {
+                                optionsTarget = null
+                                optionsOccurrence = null
+                                optionsCollections = false
+                            }
+                            close()
+                        } catch (exception: Exception) {
+                            settingsError = exception.message ?: "Could not save the folder filter"
+                        } finally {
+                            filterSaving = false
+                        }
+                    }
+                }
+            }
+        }
+    }
     val goBack: () -> Unit = {
         browsingReturn.interaction()
         when {
+            filterOpen -> leaveFilter(false)
             queueOpen -> { queueOpen = false; menuOpen = false; browsingReturn.cancel() }
             browserStack.isNotEmpty() -> browserStack = ArrayList(browserStack.dropLast(1))
             tracksOpen -> tracksOpen = false
             else -> { browsingReturn.cancel(); menuOpen = false }
         }
     }
-    BackHandler(enabled = menuOpen && optionsTarget == null && infoRequest == null, onBack = goBack)
+    BackHandler(enabled = filterOpen || (menuOpen && optionsTarget == null && infoRequest == null), onBack = goBack)
     val selectTrack: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit = { id, tracks, source ->
         val playable = playableTrack(tracks, id)
         if (playable != null) {
@@ -412,7 +510,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     }
 
     val sliderPointers = remember { SliderPointers() }
-    val inactivity = rememberMainPlayerInactivity(enabled = !drawerOpen && !settings.disableFade && !menuOpen && dialog == null && !collectionsOpen && infoRequest == null && !referencePreview, pointers = sliderPointers)
+    val inactivity = rememberMainPlayerInactivity(enabled = !drawerOpen && !settings.disableFade && !menuOpen && !filterOpen && dialog == null && !collectionsOpen && infoRequest == null && !referencePreview, pointers = sliderPointers)
     val drawerTimeout = rememberBrowsingReturnInactivity(drawerOpen, suspended = false, pointers = sliderPointers) { drawerOpen = false }
     LaunchedEffect(drawerOpen) { if (drawerOpen) drawerTimeout.trackSelected() }
     val controlOpacity = if (dialog == null && !collectionsOpen && infoRequest == null && !referencePreview) inactivity.opacity else 1f
@@ -434,25 +532,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         optionsTarget = id; optionsCollections = false; infoRequest = null
     }, optionsTarget != null, optionsCompleted)
     val returnHome by rememberUpdatedState<() -> Unit> {
-        browsingReturn.cancel()
-        drawerOpen = false
-        collectionNaming = false
-        collectionDraft = ""
-        optionsCollections = false
-        infoRequest = null
-        optionsTarget = null
-        optionsOccurrence = null
-        queueOpen = false
-        collectionsTarget = null
-        dialog = null
-        searchOpen = false
-        playlistEditing = false
-        browserStack = arrayListOf()
-        tracksOpen = false
-        menuOpen = false
+        if (filterOpen) leaveFilter(true) else returnToPlayer()
     }
     val homeNavigation = remember { PlayerHomeNavigation { returnHome() } }
     val paneDestination = when {
+        filterOpen -> PlayerPaneDestination(PlayerPaneRoot.BROWSER, browser = BrowserDestination("filter"))
         queueOpen -> PlayerPaneDestination(PlayerPaneRoot.QUEUE)
         browserStack.isNotEmpty() -> PlayerPaneDestination(PlayerPaneRoot.BROWSER, browser = browserStack.last())
         tracksOpen -> PlayerPaneDestination(PlayerPaneRoot.TRACKS)
@@ -460,12 +544,16 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         collectionsOpen && !optionsCollections -> PlayerPaneDestination(PlayerPaneRoot.COLLECTIONS, collectionTrack = membershipTarget)
         else -> PlayerPaneDestination(PlayerPaneRoot.PLAYER)
     }
-    val overlayDestination = infoRequest?.let { PlayerOverlayDestination(it.trackId, info = it) }
-        ?: optionsTarget?.let { PlayerOverlayDestination(it, collections = optionsCollections, occurrence = optionsOccurrence) }
+    val overlayDestination = if (filterOpen) null else {
+        infoRequest?.let { PlayerOverlayDestination(it.trackId, info = it) }
+            ?: optionsTarget?.let { PlayerOverlayDestination(it, collections = optionsCollections, occurrence = optionsOccurrence) }
+    }
     val sourceOpacity by animateFloatAsState(if (overlayDestination == null) 1f else 0f,
         tween(PLAYER_PANE_FADE_DURATION_MS), label = "Source behind track panel")
     LaunchedEffect(activity?.homeActivation) {
-        if ((activity?.homeActivation ?: 0) > 0) homeNavigation.returnToPlayer()
+        if ((activity?.homeActivation ?: 0) > 0) {
+            if (filterOpen) drawerOpen = false else homeNavigation.returnToPlayer()
+        }
     }
     var appearanceDropdown by remember { mutableStateOf<AppearanceDropdown?>(null) }
     val appearanceDropdownHost = remember { { next: AppearanceDropdown? -> appearanceDropdown = next } }
@@ -553,6 +641,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                                 queue = TrackQueue()
                                                 updatePlaylists(playlistLibrary.withoutMusic())
                                             })
+                                        } else if (destination.page == "filter") {
+                                            FolderFilterPane(grid, filterDraft, if (fixture) previewFolders else librarySnapshot.filterFolders,
+                                                filterSaving, { filterDraftJson = it.encode() }, goBack)
                                         } else if (destination.page == "folders") {
                                             FoldersPane(grid, destination.directory, foldersPreview, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack,
@@ -589,7 +680,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         onSearchVisibilityChanged = reportSearch,
                                         onSearchEdited = { browsingReturn.cancel() },
                                         onBack = goBack, onSelect = { selectTrack(it, visibleTracks, ShuffleCollection(kind = "all", query = trackResults?.query.orEmpty())) },
-                                        emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && allTracks.isEmpty()) "Add music folders in Settings" else "No matching tracks")
+                                        emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && allTracks.isEmpty() && !appliedFilter.enabled) "Add music folders in Settings" else "No matching tracks")
                                 }
                                 if (displayed.root == PlayerPaneRoot.MENU) {
                                     MenuPane(grid, menuPage, { menuPage = it }, onBack = { browsingReturn.cancel(); menuOpen = false }, onDestination = {
@@ -597,6 +688,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         if (it == "All tracks") tracksOpen = true
                                         else if (it == "Settings") { browsingReturn.cancel(); navigate(BrowserDestination("settings")) }
                                         else if (it == "Folders") navigate(BrowserDestination("folders"))
+                                        else if (it == "Filter") openFilter()
                                         else if (it == "Artists") navigate(BrowserDestination("artists"))
                                         else if (it == "Years") navigate(BrowserDestination("year-list"))
                                         else if (it == "Genres") navigate(BrowserDestination("genre-list"))
@@ -656,7 +748,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 AssetButton("Track info", R.drawable.player_info_icon, grid, 846f, 612f, 67.5f,
                                     opacity = controlOpacity, enabled = selectedTrackId != null) {
                                     browsingReturn.cancel()
-                                    infoRequest = TrackInfoRequest(selectedTrackId!!, TrackInfoDestination.MAIN_PLAYER)
+                                    openInfo(TrackInfoRequest(selectedTrackId!!, TrackInfoDestination.MAIN_PLAYER))
                                 }
                                 PlayerLabel(selectedTitle ?: if (fixture) "Superman" else "No track selected", grid.place(70f, 670f, 860f, 72f), 54f * grid.scale, bold = true, marquee = true)
                                 PlayerLabel(if (selectedTitle == null) if (fixture) "Lazlo Bane" else "Unknown artist" else selectedTrack?.artist ?: "Unknown artist", grid.place(70f, 744f, 860f, 57f), 48f * grid.scale, marquee = true)
@@ -694,12 +786,12 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 value = record?.uri
                                 record?.let { value = trackFilePath(context.contentResolver, it.uri) ?: it.uri }
                             }
-                            TrackInfoPanel(grid, playlistTracks.firstOrNull { it.id == request.trackId }, closeOptions,
+                            TrackInfoPanel(grid, playlistTracks.firstOrNull { it.id == request.trackId }, infoScroll, closeOptions,
                                 filename = record?.filename, filePath = filePath, fileSizeBytes = record?.size)
                         }
                         if (overlay != null && !overlay.collections && overlay.info == null) TrackOptionsPopup(grid,
                             playlistTracks.firstOrNull { it.id == overlay.trackId }, closeOptions,
-                            onCollections = { optionsCollections = true }, onInfo = { infoRequest = TrackInfoRequest(optionsTarget!!, TrackInfoDestination.TRACK_OPTIONS) }, onSchedule = { stop ->
+                            onCollections = { optionsCollections = true }, onInfo = { openInfo(TrackInfoRequest(optionsTarget!!, TrackInfoDestination.TRACK_OPTIONS)) }, onSchedule = { stop ->
                                 val target = playlistTracks.firstOrNull { it.id == optionsTarget && it.available }
                                 if (target == null || (optionsOccurrence != null && queue.entries.none { it.id == optionsOccurrence }))
                                     Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
@@ -755,6 +847,13 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             if (queue.currentId != before) position = 0f
                             if (playing) playlistTracks.firstOrNull { it.id == queue.current?.trackId }?.let(recordDemoStart)
                         } }
+                    if (appliedFilter.enabled) {
+                        val shortcutOpacity = if (paneDestination.root == PlayerPaneRoot.PLAYER && overlayDestination == null)
+                            controlOpacity else 1f
+                        AssetButton("Filter", R.drawable.folder_filter_filter_active_icon_main_player, grid,
+                            706f, 1137f, 92f, state = if (filterOpen) "Open" else "On", opacity = shortcutOpacity,
+                            onClick = openFilter)
+                    }
                     AssetButton("Next track", R.drawable.player_skip_next, grid, 891f, 1136f, 74f, pressedAsset = R.drawable.player_skip_next_pressed) { browsingReturn.interaction(); stepTrack(1) }
                 }
                 BoxWithConstraints(Modifier.fillMaxHeight()) {
@@ -772,9 +871,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             PlayerDivider(settings.divider, Modifier.align(Alignment.Center), playing, selectedTrackId != null)
             appearanceDropdown?.let { AppearanceDropdownOverlay(it) }
         }
-        BackHandler(enabled = optionsTarget != null || infoRequest != null, onBack = closeOptions)
+        BackHandler(enabled = overlayDestination != null, onBack = closeOptions)
     }
-    if (collectionsOpen && collectionNaming) PlaylistNamePrompt(playlistLibrary, collectionDraft, { collectionDraft = it },
+    if (!filterOpen && collectionsOpen && collectionNaming) PlaylistNamePrompt(playlistLibrary, collectionDraft, { collectionDraft = it },
         onDismiss = { collectionNaming = false; collectionDraft = "" }, onConfirm = {
             val target = membershipTarget
             if (target != null && playlistTracks.any { it.id == target } && playlistLibrary.nameError(collectionDraft) == null) {
@@ -824,7 +923,7 @@ private fun MenuButton(grid: PlayerGrid, opacity: Float, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AssetButton(label: String, @DrawableRes asset: Int, grid: PlayerGrid, cx: Float, cy: Float,
+internal fun AssetButton(label: String, @DrawableRes asset: Int, grid: PlayerGrid, cx: Float, cy: Float,
                         size: Float, state: String? = null, opacity: Float = 1f, @DrawableRes pressedAsset: Int? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()

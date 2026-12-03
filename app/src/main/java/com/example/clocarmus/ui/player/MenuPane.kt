@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,6 +61,8 @@ internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack
             } else {
                 MenuCategory("Folders", "FOLDERS", R.drawable.menu_folders, R.drawable.menu_folders_pressed,
                     pageGrid, 171f, 20f, 183f, onDestination)
+                MenuCategory("Filter", "FILTER", R.drawable.folder_filter_filter_icon, R.drawable.folder_filter_filter_icon,
+                    pageGrid, 508f, 20f, 183f, onDestination, pressedTint = Color(0xffff7f2a))
             }
         }
     }
@@ -82,7 +85,7 @@ internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack
 
 @Composable
 private fun MenuCategory(destination: String, label: String, @DrawableRes asset: Int, @DrawableRes pressedAsset: Int, grid: PlayerGrid,
-                         cx: Float, iconTop: Float, labelTop: Float, onDestination: (String) -> Unit) {
+                         cx: Float, iconTop: Float, labelTop: Float, onDestination: (String) -> Unit, pressedTint: Color? = null) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(grid.place(cx - 145f, iconTop - 20f, 290f, labelTop - iconTop + 70f)
@@ -90,7 +93,8 @@ private fun MenuCategory(destination: String, label: String, @DrawableRes asset:
         .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onDestination(destination) }) {
         Image(painterResource(if (pressed) pressedAsset else asset), null,
             Modifier.align(Alignment.TopCenter).offset(y = (20f * grid.scale).dp).size((130f * grid.scale).dp),
-            contentScale = ContentScale.Fit)
+            contentScale = ContentScale.Fit,
+            colorFilter = if (pressed && pressedTint != null) ColorFilter.tint(pressedTint) else null)
         PlayerLabel(label, Modifier.offset(y = ((labelTop - iconTop + 10f) * grid.scale).dp)
             .size((290f * grid.scale).dp, (44f * grid.scale).dp), 34f * grid.scale, bold = true)
     }

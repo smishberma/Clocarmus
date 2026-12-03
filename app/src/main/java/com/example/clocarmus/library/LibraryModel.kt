@@ -22,10 +22,13 @@ internal data class ScanSummary(
 internal data class LibrarySnapshot(
     val records: List<LibraryRecord> = emptyList(), val playlists: PlaylistLibrary = PlaylistLibrary(),
     val folders: FolderTree = FolderTree(emptyList()), val version: Long = 0,
-    val summary: ScanSummary = ScanSummary(), val ready: Boolean = false
+    val summary: ScanSummary = ScanSummary(), val ready: Boolean = false,
+    val folderFilter: FolderFilter = FolderFilter(),
+    val filterFolders: List<FilterFolder> = emptyList(),
+    val filteredOutIds: Set<String> = emptySet()
 ) {
     val byId = records.associateBy { it.id }
-    val tracks = records.map { it.track.copy(id = it.id, available = it.availability == Availability.AVAILABLE) }
+    val tracks = records.filterNot { it.id in filteredOutIds }.map { it.track.copy(id = it.id, available = it.availability == Availability.AVAILABLE) }
     val tracksById = tracks.associateBy { it.id }
 }
 

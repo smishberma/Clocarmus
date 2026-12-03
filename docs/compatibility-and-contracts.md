@@ -72,6 +72,25 @@ while it is open. Android Back dismisses it before navigating, and shared Back r
 long-press return action. Keep these properties when changing dropdown presentation; a separate
 focusable Android popup can briefly reveal system bars during focus transfer.
 
+## Folder filtering
+
+The first configured storage grant is the main source. Regranting that same URI keeps
+its position and filter settings. Replacing the main grant or resetting the library
+clears the additive `folderFilter` key in onboarding preferences. Older preferences
+default to disabled with the entire root checked. Branch choices are keyed by chains
+of opaque folder IDs, so newly found descendants inherit the nearest saved choice.
+Draft edits stay in the Filter screen's saved UI state and commit on Back. The shared
+transport shortcut opens Filter above the current pane, so Back restores that pane.
+
+Enabled filtering projects the main source through those branch choices. The Folders
+browser retains ancestor paths to included directories. The editor uses the directory
+index from the full main grant, including branches excluded by the separate Settings
+exclusion feature. Settings exclusions continue to govern indexing. The projection
+uses the same underlying SQLite records and playlist memberships. Playback prunes
+excluded occurrences from the current and original queue orders and restores against
+the applied filter on process startup. Shuffle collection resolution uses the projected
+library for future passes.
+
 ## Library ownership
 
 TagLib 2.3.2 is the default metadata reader, using its general format resolver

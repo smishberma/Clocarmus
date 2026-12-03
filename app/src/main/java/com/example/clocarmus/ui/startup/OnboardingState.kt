@@ -1,6 +1,7 @@
 package com.example.clocarmus.ui.startup
 
 import android.content.SharedPreferences
+import com.example.clocarmus.library.FolderFilter
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,7 +17,8 @@ internal data class OnboardingState(
 ) {
     // Back changes the visible page without undoing completed acknowledgements.
     fun advancingTo(page: WelcomePage) = copy(step = if (page.ordinal > step.ordinal) page else step)
-    fun add(folder: OnboardingFolder) = copy(folders = folders.filterNot { it.uri == folder.uri } + folder)
+    fun add(folder: OnboardingFolder) = copy(folders = if (folders.any { it.uri == folder.uri })
+        folders.map { if (it.uri == folder.uri) folder else it } else folders + folder)
     fun remove(uri: String) = copy(folders = folders.filterNot { it.uri == uri },
         exclusions = exclusions.filterNot { it == uri || it.startsWith("$uri/") }.toSet())
 }
@@ -35,10 +37,14 @@ internal fun loadOnboarding(prefs: SharedPreferences): OnboardingState {
 }
 
 /** Called on IO; completion is only published after a successful durable write. */
-internal fun saveOnboarding(prefs: SharedPreferences, state: OnboardingState) {
+internal fun saveOnboarding(prefs: SharedPreferences, state: OnboardingState) = synchronized(prefs) {
     val array = JSONArray()
     state.folders.forEach { array.put(JSONObject().put("uri", it.uri).put("name", it.name).put("location", it.location)) }
-    check(prefs.edit().putBoolean("completed", state.completed).putString("folders", array.toString())
+    val editor = prefs.edit()
+    if (state.resetPending || loadOnboarding(prefs).folders.firstOrNull()?.uri != state.folders.firstOrNull()?.uri) {
+        editor.remove(FolderFilter.PREFERENCE_KEY)
+    }
+    check(editor.putBoolean("completed", state.completed).putString("folders", array.toString())
         .putStringSet("exclusions", state.exclusions).putString("step", state.step.name).putBoolean("resetPending", state.resetPending)
         .putBoolean("initialSelectionSkipped", state.initialSelectionSkipped).commit()) { "Could not save setup. Please try again." }
 }

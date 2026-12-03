@@ -36,10 +36,6 @@ internal fun QueuePane(grid: PlayerGrid, queue: TrackQueue, tracks: List<TrackMe
     val density = LocalDensity.current
     val rowPx = with(density) { ((126f * grid.scale).dp.roundToPx() + (14f * grid.scale).dp.roundToPx()).toFloat() }
     val viewportPx = with(density) { (726f * grid.scale).dp.toPx() }
-    LaunchedEffect(rowPx) {
-        withFrameNanos { }
-        scroll.scrollToItem(queue.currentIndex.coerceAtLeast(0))
-    }
     var dragged by remember { mutableStateOf<String?>(null) }
     var originalIds by remember { mutableStateOf(emptyList<String>()) }
     var target by remember { mutableIntStateOf(0) }

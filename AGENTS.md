@@ -11,6 +11,8 @@
 
 ## Developing, fixing and refactoring
 
+- At the end of a feature interview, update `PLAN.md` with the agreed behavior, then reply with the feature title so the user can hand implementation to a coding agent.
+
 - Read the relevant implementation and tests before changing behavior. Consult `PLAN.md` for agreed requirements and the focused documents below for contracts and remaining acceptance work. README, PLAN and source comments include historical stages; verify current behavior against code.
 - Follow local formatting and official Kotlin style: four-space indentation, PascalCase types/composables, camelCase functions/properties and snake_case Android resources. Preserve the existing use of `internal`, immutable data classes and top-level helpers.
 - Extend existing owners and shared controls. Keep pure logic independently testable; preserve browser queries, scroll state, navigation return targets and lifecycle cleanup during UI refactors.
