@@ -848,10 +848,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             if (playing) playlistTracks.firstOrNull { it.id == queue.current?.trackId }?.let(recordDemoStart)
                         } }
                     if (appliedFilter.enabled) {
-                        val shortcutOpacity = if (paneDestination.root == PlayerPaneRoot.PLAYER && overlayDestination == null)
-                            controlOpacity else 1f
                         AssetButton("Filter", R.drawable.folder_filter_filter_active_icon_main_player, grid,
-                            706f, 1137f, 92f, state = if (filterOpen) "Open" else "On", opacity = shortcutOpacity,
+                            706f, 1137f, 92f, state = if (filterOpen) "Open" else "On", opacity = 0.5f,
                             onClick = openFilter)
                     }
                     AssetButton("Next track", R.drawable.player_skip_next, grid, 891f, 1136f, 74f, pressedAsset = R.drawable.player_skip_next_pressed) { browsingReturn.interaction(); stepTrack(1) }
