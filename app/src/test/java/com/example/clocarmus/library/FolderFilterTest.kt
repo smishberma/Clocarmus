@@ -3,6 +3,7 @@ package com.example.clocarmus.library
 import com.example.clocarmus.ui.player.FolderEntry
 import com.example.clocarmus.ui.player.PlaylistLibrary
 import com.example.clocarmus.ui.player.QueueOccurrence
+import com.example.clocarmus.ui.player.TrackMenuEntry
 import com.example.clocarmus.ui.player.TrackQueue
 import com.example.clocarmus.ui.player.excludingTracks
 import org.junit.Assert.*
@@ -45,6 +46,22 @@ class FolderFilterTest {
         assertTrue(filteredFolderTree(paths, emptyList(), filter.checkBranch(emptyList(), false), emptySet()).entries.isEmpty())
     }
 
+    @Test fun snapshotTracksKeepRecordOrderIdsAndAvailabilityWithOrWithoutExclusions() {
+        val available = libraryRecord("z", Availability.AVAILABLE)
+        val excluded = libraryRecord("b", Availability.AVAILABLE)
+        val unavailable = libraryRecord("a", Availability.DISCONNECTED)
+        val snapshot = LibrarySnapshot(
+            records = listOf(available, excluded, unavailable),
+            folderFilter = FolderFilter(source = "root", enabled = true)
+        )
+        val first = available.track.copy(id = "z", available = true)
+        val middle = excluded.track.copy(id = "b", available = true)
+        val last = unavailable.track.copy(id = "a", available = false)
+
+        assertEquals(listOf(first, middle, last), snapshot.tracks)
+        assertEquals(listOf(first, last), snapshot.copy(filteredOutIds = setOf("b")).tracks)
+    }
+
     @Test fun pruningPreservesSurvivingOccurrencesAndSelectsOnlyForward() {
         val keptBefore = QueueOccurrence("keep", "before")
         val firstExcluded = QueueOccurrence("exclude", "first-excluded")
@@ -65,4 +82,18 @@ class FolderFilterTest {
         assertNull(queue.copy(currentId = secondExcluded.id).excludingTracks(setOf("exclude")) { true }.current)
         assertEquals(keptBefore, queue.copy(currentId = keptBefore.id).excludingTracks(setOf("exclude")) { true }.current)
     }
+
+    private fun libraryRecord(id: String, availability: Availability) = LibraryRecord(
+        id = id,
+        location = id,
+        uri = "content://tracks/$id",
+        filename = "$id.mp3",
+        size = 1,
+        modified = 1,
+        fingerprint = "",
+        track = TrackMenuEntry("Track $id", "Artist", "Album", available = availability != Availability.AVAILABLE),
+        importedAt = 1,
+        paths = listOf(LibraryPath("root", emptyList(), emptyList())),
+        availability = availability
+    )
 }

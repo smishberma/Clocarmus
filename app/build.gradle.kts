@@ -58,8 +58,8 @@ android {
         applicationId = "com.smishberma.clocarmus"
         minSdk = 23
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.0.5"
+        versionCode = 19
+        versionName = "0.4.1-beta"
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DTAGLIB_VERSION=${libs.versions.taglib.get()}",

@@ -28,7 +28,8 @@ internal data class LibrarySnapshot(
     val filteredOutIds: Set<String> = emptySet()
 ) {
     val byId = records.associateBy { it.id }
-    val tracks = records.filterNot { it.id in filteredOutIds }.map { it.track.copy(id = it.id, available = it.availability == Availability.AVAILABLE) }
+    val tracks = (if (filteredOutIds.isEmpty()) records else records.filterNot { it.id in filteredOutIds })
+        .map { it.track.copy(id = it.id, available = it.availability == Availability.AVAILABLE) }
     val tracksById = tracks.associateBy { it.id }
 }
 
