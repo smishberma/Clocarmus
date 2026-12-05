@@ -4,7 +4,9 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
 import android.test.InstrumentationTestCase
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -191,6 +193,70 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             awaitNode("Together")
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testPlayerMetadataLongPressOpensWholeTrackArtistFromFilteredCompilation() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            click("Years")
+            click("2024")
+            search("tracks", "Journey")
+            click("Journey")
+            click("Pause")
+            assertTrue(awaitNode("Back").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            awaitNode("Journey")
+
+            val bounds = Rect().also { awaitNode("Artist options").getBoundsInScreen(it) }
+            val x = bounds.left + bounds.width() / 10f
+            val y = bounds.centerY().toFloat()
+            pressMetadata(x, y, MotionEvent.ACTION_UP) {}
+            pressMetadata(x, y, MotionEvent.ACTION_CANCEL) {}
+            SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong())
+            assertNull(find("Play all"))
+
+            pressMetadata(x, y, MotionEvent.ACTION_UP) {
+                awaitNode("Play all")
+                awaitNode("SAFFRON")
+            }
+            awaitNode("Play")
+            click("Tracks")
+            awaitNode("ALL TRACKS")
+            awaitNode("Amber")
+            click("Back")
+            click("Albums")
+            awaitNode("Road collection")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitNode("Play all")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitNode("Journey")
+            awaitNode("Play")
+
+            assertTrue(awaitNode("Artist options").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            click("Play all")
+            awaitNode("Amber")
+            awaitNode("Pause")
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun pressMetadata(x: Float, y: Float, endAction: Int, whileHeld: () -> Unit) {
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+            try {
+                instrumentation.sendPointerSync(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        send(MotionEvent.ACTION_DOWN)
+        try {
+            whileHeld()
+        } finally {
+            send(endAction)
         }
     }
 

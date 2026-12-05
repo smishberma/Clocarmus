@@ -174,6 +174,13 @@ fresh accessibility nodes across transitions. Both menu references and manual RH
 placement were checked; artifacts and test logs are in `build/visual-comparison/menu-paging/`.
 Physical head-unit validation remains outstanding.
 
+### Long-press player metadata to open artist options
+
+- Treat the marked rectangle below the main player's track title as one long-press target, including the space between and beside the artist, album and year. Use standard Android press feedback to darken all three lines together while held. Releasing early or cancelling clears the feedback. See the [gesture area](design/screens/main-player-screen/long-press-artist-options.png).
+- At the standard Android long-press threshold, open the existing artist options screen for the displayed track artist. Play All, Tracks and Albums use that artist's whole-library scope, including when playback originated in a filtered list. On compilations, use the track artist even when the album artist differs. See the [artist options screen](design/screens/artists-screen/05-artists-screen-artist-options.png).
+- Enable the shortcut whenever a track is loaded, including while paused. A track with a missing artist tag opens the existing **Unknown artist** group. With no track loaded, the area is inactive and gives no press feedback.
+- Opening options preserves playback. Back from Tracks or Albums returns to artist options. Back from artist options returns directly to the main player.
+
 ### Artists browsing flow
 
 The visual/demo flow is implemented using the shared All Tracks list, search, selection, fast-scroll, and inactivity-return components. Repository and playback-service integration remain planned. Keep the fixed 50/50 layout, persistent clock, volume slider, and transport controls across all four screens.
