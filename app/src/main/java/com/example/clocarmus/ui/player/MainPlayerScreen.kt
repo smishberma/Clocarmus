@@ -300,6 +300,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         }
     }) }
     val navigate: (BrowserDestination) -> Unit = { browserStack = ArrayList(browserStack + it) }
+    val browsingOpen = menuOpen || browserStack.isNotEmpty()
     val artistStates = rememberSaveableStateHolder()
     val initialSelectedId = if (foldersPreview == "folder-directory") "folder:alley" else if (genresPreview == "genre-tracks") "genre:track:2" else if (artistsPreview == "artist-tracks") "artist:Ripple:18" else if (albumsPreview == "album-tracks") "album:Saffron:3" else if (playlistsPreview == "playlist-favorites") "playlist:Love" else if (playlistsPreview in setOf("playlist-added", "playlist-custom")) "playlist:Ripple" else demoPlayerTrack.id
     var queue by if (!fixture) playback!!.queueState else remember { mutableStateOf(if (resetPending) TrackQueue() else if (queuePreview) TrackQueue.fromTracks(demoTracks.map { it.id }, "Pebble") else TrackQueue.fromTracks(
@@ -417,7 +418,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     var searchOwner by remember { mutableStateOf<PlayerPaneDestination?>(null) }
     var playlistEditing by remember { mutableStateOf(false) }
     var editingOwner by remember { mutableStateOf<PlayerPaneDestination?>(null) }
-    val browsingReturn = rememberBrowsingReturnInactivity(menuOpen, suspended = filterOpen || dialog != null || searchOpen || playlistEditing || optionsTarget != null || infoRequest != null) {
+    val browsingReturn = rememberBrowsingReturnInactivity(browsingOpen, suspended = filterOpen || dialog != null || searchOpen || playlistEditing || optionsTarget != null || infoRequest != null) {
         queueOpen = false
         tracksOpen = false
         browserStack = arrayListOf()
@@ -495,7 +496,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             else -> { browsingReturn.cancel(); menuOpen = false }
         }
     }
-    BackHandler(enabled = filterOpen || (menuOpen && optionsTarget == null && infoRequest == null), onBack = goBack)
+    BackHandler(enabled = filterOpen || (browsingOpen && optionsTarget == null && infoRequest == null), onBack = goBack)
     val selectTrack: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit = { id, tracks, source ->
         val playable = playableTrack(tracks, id)
         if (playable != null) {
@@ -510,7 +511,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     }
 
     val sliderPointers = remember { SliderPointers() }
-    val inactivity = rememberMainPlayerInactivity(enabled = !drawerOpen && !settings.disableFade && !menuOpen && !filterOpen && dialog == null && !collectionsOpen && infoRequest == null && !referencePreview, pointers = sliderPointers)
+    val inactivity = rememberMainPlayerInactivity(enabled = !drawerOpen && !settings.disableFade && !browsingOpen && !filterOpen && dialog == null && !collectionsOpen && infoRequest == null && !referencePreview, pointers = sliderPointers)
     val drawerTimeout = rememberBrowsingReturnInactivity(drawerOpen, suspended = false, pointers = sliderPointers) { drawerOpen = false }
     LaunchedEffect(drawerOpen) { if (drawerOpen) drawerTimeout.trackSelected() }
     val controlOpacity = if (dialog == null && !collectionsOpen && infoRequest == null && !referencePreview) inactivity.opacity else 1f
@@ -559,7 +560,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val appearanceDropdownHost = remember { { next: AppearanceDropdown? -> appearanceDropdown = next } }
     CompositionLocalProvider(LocalTrackOptions provides trackOptionsEntry, LocalPlayerHome provides homeNavigation,
         LocalAppearanceDropdownHost provides appearanceDropdownHost,
-        LocalLibraryTracks provides if (fixture) demoLibraryTracks else playlistTracks) {
+        LocalLibraryTracks provides if (fixture) demoBrowserTracks else playlistTracks) {
         Box(Modifier.fillMaxSize().background(
             if (settings.backgroundType == BackgroundType.ALBUM_ART) settings.solidBackground.color else settings.background.color
         ).observePlayerTouches(inactivity, sliderPointers)
@@ -751,11 +752,21 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     openInfo(TrackInfoRequest(selectedTrackId!!, TrackInfoDestination.MAIN_PLAYER))
                                 }
                                 PlayerLabel(selectedTitle ?: if (fixture) "Superman" else "No track selected", grid.place(70f, 670f, 860f, 72f), 54f * grid.scale, bold = true, marquee = true)
-                                PlayerLabel(if (selectedTitle == null) if (fixture) "Lazlo Bane" else "Unknown artist" else selectedTrack?.artist ?: "Unknown artist", grid.place(70f, 744f, 860f, 57f), 48f * grid.scale, marquee = true)
-                                PlayerLabel(if (selectedTitle == null) if (fixture) "All the Time in the World" else "Unknown album" else selectedTrack?.album ?: "Unknown album", grid.place(60f, 802f, 880f, 57f), 48f * grid.scale, marquee = true)
+                                val playerArtist = selectedTrack?.artist?.ifBlank { "Unknown artist" }
                                 val playerYear = if (selectedTitle == null && fixture) "2002"
                                     else com.example.clocarmus.library.releaseYear(selectedTrack?.year, selectedTrack?.tags?.releaseDate)
-                                playerYear?.let { PlayerLabel(it, grid.place(70f, 859f, 860f, 57f), 48f * grid.scale) }
+                                PlayerMetadata(
+                                    grid,
+                                    artist = playerArtist ?: if (fixture) demoPlayerTrack.artist else "Unknown artist",
+                                    album = selectedTrack?.album ?: if (fixture) demoPlayerTrack.album else "Unknown album",
+                                    year = playerYear,
+                                    onOpenArtist = playerArtist?.let { artist ->
+                                        {
+                                            browsingReturn.cancel()
+                                            navigate(BrowserDestination("detail", artist = artist))
+                                        }
+                                    }
+                                )
                                 PlayerSlider(if (duration != null) position / duration else 0f,
                                     { if (duration != null) position = it * duration },
                                     grid.place(79f, 970f, 841f, 87f), "Track position", grid.scale,
@@ -889,6 +900,42 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                 else -> "Your music library is empty. $title browsing is not available yet."
             }) },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Close") } })
+    }
+}
+
+private val demoBrowserTracks = demoLibraryTracks + demoPlayerTrack
+
+@Composable
+private fun PlayerMetadata(grid: PlayerGrid, artist: String, album: String, year: String?, onOpenArtist: (() -> Unit)?) {
+    var pressed by remember { mutableStateOf(false) }
+    val openArtist by rememberUpdatedState(onOpenArtist)
+    val color = if (pressed && onOpenArtist != null) Color(0xff999999) else Color.White
+    PlayerLabel(artist, grid.place(70f, 744f, 860f, 57f), 48f * grid.scale, color = color, marquee = true)
+    PlayerLabel(album, grid.place(60f, 802f, 880f, 57f), 48f * grid.scale, color = color, marquee = true)
+    year?.let { PlayerLabel(it, grid.place(70f, 859f, 860f, 57f), 48f * grid.scale, color = color) }
+
+    if (onOpenArtist != null) {
+        Box(grid.place(168f, 742f, 693f, 180f)
+            .semantics {
+                contentDescription = "Artist options"
+                onLongClick(label = "Open artist options") {
+                    openArtist?.invoke()
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            pressed = false
+                        }
+                    },
+                    onLongPress = { openArtist?.invoke() }
+                )
+            })
     }
 }
 

@@ -41,6 +41,12 @@ Long-press Back still clears unfinished local work before saving browser state.
 Settings retains its outgoing Appearance page visually while saving its root page
 for the next entry.
 
+Holding the main player's artist, album or year area opens the current track
+artist's options directly, including from paused playback. The shortcut starts
+with the artist's whole-library scope even when playback came from a search or
+filtered browser. Tracks and Albums return to artist options, then Back returns
+to the player. The shortcut leaves the current playback session in place.
+
 For visual checks, debug launches can use `reference_preview=true` for stable
 sample tracks and a fixed clock. After checking animations, stop that activity and
 launch without preview extras to restore the user's normal library view.
