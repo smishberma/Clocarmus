@@ -3,7 +3,7 @@ package com.example.clocarmus.ui.player
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -22,10 +22,9 @@ import com.example.clocarmus.R
 import com.example.clocarmus.ui.theme.InterFontFamily
 
 @Composable
-internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, onClose: () -> Unit, filename: String? = null,
+internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, scroll: ScrollState, onClose: () -> Unit, filename: String? = null,
     filePath: String? = null, fileSizeBytes: Long? = null) {
     val content = trackInfoContent(track, filename, filePath, fileSizeBytes)
-    val scroll = rememberScrollState()
     MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
         grid, 55f, 20f, 172f, 172f, onClose)
     CollectionsButton("Close", grid, 293f, onClick = onClose)

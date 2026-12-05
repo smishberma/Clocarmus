@@ -619,6 +619,45 @@ class LocalLibraryTest : InstrumentationTestCase() {
         assertNotNull(repository.state.value.folders.get(empty))
         assertTrue(repository.state.value.folders.contents(empty).isEmpty())
     }
+    fun testFolderFilterPersistsThroughRestartAndReconnectAndResetsWithMainSource() {
+        access.nested = true
+        refresh()
+        val id = repository.state.value.records.single().id
+        val branch = repository.state.value.records.single().paths.single().directories
+        val prefs = context.getSharedPreferences("onboarding", 0)
+        val filter = FolderFilter(source, true).checkBranch(branch, false)
+        runBlocking {
+            repository.editPlaylists { it.add(FAVORITES, id, 1L) }
+            repository.applyFolderFilter(filter)
+        }
+        val version = repository.state.value.version
+        assertTrue(repository.state.value.tracks.isEmpty())
+        assertNotNull(repository.state.value.filterFolders.find { it.entry.id == branch.last() })
+        assertNull(repository.state.value.folders.get(branch.last()))
+        assertEquals(listOf(id), repository.state.value.playlists.trackIds(FAVORITES))
+        assertEquals(version, repository.state.value.version)
+
+        access.fail = true
+        refresh()
+        assertEquals(filter, repository.state.value.folderFilter)
+        runBlocking { repository.close() }
+        access.fail = false
+        repository = LocalLibrary(context, access)
+        awaitIdle { it.records.singleOrNull()?.availability == Availability.AVAILABLE && repository.completedScan.value != null }
+        assertEquals(filter, repository.state.value.folderFilter)
+        assertTrue(repository.state.value.tracks.isEmpty())
+        runBlocking { repository.applyFolderFilter(filter.copy(enabled = false)) }
+        assertEquals(listOf(id), repository.state.value.tracks.map { it.id })
+
+        val other = "content://test.documents/tree/other"
+        saveOnboarding(prefs, loadOnboarding(prefs).add(OnboardingFolder(source, "Music", "Regranted")).apply {
+            assertEquals(source, folders.first().uri)
+        }.remove(source).add(OnboardingFolder(other, "Other", "New source")))
+        repository.refresh()
+        awaitIdle { it.folderFilter.source == other }
+        assertEquals(FolderFilter(other), repository.state.value.folderFilter)
+    }
+
     fun testCleanupRechecksFileReturnedAfterPreview() {
         val id = repository.state.value.records.single().id
         access.file = null

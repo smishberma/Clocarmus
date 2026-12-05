@@ -121,7 +121,11 @@ internal fun PlaylistsPane(
             trackRows = true, showSearch = false, showHeading = false, emptyMessage = "", onLongClick = if (custom != null || playlistId == FAVORITES) { id ->
                 inactivity.cancel(); target = id; action = "track"
             } else null, reordering = editing,
-            onMove = { id, index -> onChange(library.reorder(playlistId, id, index)) },
+            onMove = { id, index ->
+                val target = shownTracks.getOrNull(index)
+                val fullIndex = custom?.tracks?.indexOf(target?.id) ?: -1
+                if (fullIndex >= 0) onChange(library.reorder(playlistId, id, fullIndex))
+            },
             showScrollbar = shownTracks.size > 5)
         if (shownTracks.isEmpty()) {
             val emptyColor = Color(0xffaaaaaa)

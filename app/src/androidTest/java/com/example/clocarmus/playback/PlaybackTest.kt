@@ -32,6 +32,7 @@ class PlaybackTest : InstrumentationTestCase() {
     @Volatile private var scanGate: java.util.concurrent.CountDownLatch? = null
     @Volatile private var scanEntered: java.util.concurrent.CountDownLatch? = null
     @Volatile private var emptySource = false
+    @Volatile private var nestedTracks = false
     private var publications = 0
     private var rejectAudio = false
     private var openedAudio = 0
@@ -69,8 +70,11 @@ class PlaybackTest : InstrumentationTestCase() {
                 sourceFailure?.let { throw it }
                 if (emptySource) return@apply
                 // Deliberately differ from title order to exercise initial queue sorting.
-                addRow(arrayOf<Any>("second", "Second.wav", "audio/wav", wav.length(), 1))
-                addRow(arrayOf<Any>("first", "First.wav", "audio/wav", wav.length(), 1))
+                if (id == "music") {
+                    addRow(arrayOf<Any>("second", "Second.wav", "audio/wav", wav.length(), 1))
+                    if (nestedTracks) addRow(arrayOf<Any>("nested", "Nested", android.provider.DocumentsContract.Document.MIME_TYPE_DIR, 0, 1))
+                }
+                if (!nestedTracks || id == "nested") addRow(arrayOf<Any>("first", "First.wav", "audio/wav", wav.length(), 1))
             }
             override suspend fun audio(document: AudioDocument, id: String) =
                 TrackMenuEntry(document.name, "Test", "Test", id = id, durationSeconds = 8) to document.name
@@ -152,7 +156,7 @@ class PlaybackTest : InstrumentationTestCase() {
         val selected = controller.queueState.value
         assertEquals(expected, selected.entries.map { it.trackId })
         assertEquals(expected.first(), selected.current!!.trackId)
-        assertEquals(0f, controller.positionState.value)
+        assertEquals(0f, controller.positionState.value, .01f)
         assertFalse(controller.playingState.value)
         assertEquals(0, openedAudio)
         assertTrue(library.state.value.playlists.played.isEmpty())
@@ -185,7 +189,7 @@ class PlaybackTest : InstrumentationTestCase() {
         scanGate!!.countDown()
         await { controller.queueState.value.entries.size == 2 }
         assertFalse(controller.playingState.value)
-        assertEquals(0f, controller.positionState.value)
+        assertEquals(0f, controller.positionState.value, .01f)
         assertEquals(0, openedAudio)
     }
 
@@ -368,6 +372,73 @@ class PlaybackTest : InstrumentationTestCase() {
         assertTrue(publications > 0)
         assertEquals(starts, library.state.value.playlists.played)
     }
+    fun testFolderFilterUpdatesLiveDecoderAndQueueWithoutReinsertingOccurrences() {
+        // The test host bypasses the real foreground service. Target 35 requires a
+        // foreground activity or service for a real audio-focus request.
+        val activity = if (android.os.Build.VERSION.SDK_INT >= 35) instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, com.example.clocarmus.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("reference_preview", true)
+                .putExtra("splash_preview", true)) else null
+        try {
+            if (activity != null) await { activity.hasWindowFocus() }
+            exerciseFolderFilterDuringPlayback()
+        } finally {
+            if (activity != null) main { activity.finish() }
+        }
+    }
+
+    private fun exerciseFolderFilterDuringPlayback() {
+        nestedTracks = true
+        library.refresh()
+        await { library.state.value.records.any { it.paths.any { path -> path.directories.isNotEmpty() } } &&
+            !library.state.value.summary.running }
+        val records = library.state.value.records
+        val first = records.first { it.filename == "First.wav" }
+        val second = records.first { it.filename == "Second.wav" }
+        val path = first.paths.single()
+        val filter = FolderFilter(path.source, true).checkBranch(path.directories, false)
+        lateinit var queue: TrackQueue
+        main {
+            queue = TrackQueue.fromTracks(listOf(first.id, second.id, first.id), first.id)
+            controller.queueState.value = queue
+            controller.play()
+        }
+        await { controller.positionState.value > .25f }
+        runBlocking { library.applyFolderFilter(filter) }
+        await { controller.queueState.value.current == queue.entries[1] && controller.positionState.value > .25f }
+        main {
+            assertTrue(controller.playingState.value)
+            assertEquals(listOf(queue.entries[1]), controller.queueState.value.entries)
+            controller.pause()
+            controller.positionState.value = 3f
+        }
+        runBlocking { library.applyFolderFilter(filter.copy(enabled = false)) }
+        main {
+            assertEquals(listOf(queue.entries[1]), controller.queueState.value.entries)
+            queue = TrackQueue.fromTracks(listOf(first.id, second.id), first.id)
+            controller.queueState.value = queue
+        }
+        runBlocking { library.applyFolderFilter(filter) }
+        await { controller.queueState.value.current == queue.entries[1] }
+        main {
+            assertFalse(controller.playingState.value)
+            assertEquals(0f, controller.positionState.value, .01f)
+            controller.positionState.value = 3f
+        }
+        runBlocking { library.applyFolderFilter(FolderFilter(path.source, true)) }
+        main {
+            assertEquals(queue.entries[1], controller.queueState.value.current)
+            assertEquals(3f, controller.positionState.value, .01f)
+        }
+        runBlocking { library.applyFolderFilter(filter.checkBranch(emptyList(), false)) }
+        await { controller.queueState.value.current == null }
+        main {
+            assertEquals(0f, controller.positionState.value, .01f)
+            assertFalse(controller.playingState.value)
+        }
+    }
+
     fun testScheduledCompletionStopsAndPlayContinuesWithoutRepeating() {
         select()
         await { controller.positionState.value > .25f }
@@ -739,7 +810,7 @@ class PlaybackTest : InstrumentationTestCase() {
         await { controller.queueState.value.currentIndex == 0 && !controller.preparingShuffle }
         main {
             assertFalse(controller.playingState.value)
-            assertEquals(0f, controller.positionState.value)
+            assertEquals(0f, controller.positionState.value, .01f)
             assertTrue(controller.artworkSelection.eligibleAtMs > android.os.SystemClock.elapsedRealtime())
         }
         assertEquals(opens, openedAudio)

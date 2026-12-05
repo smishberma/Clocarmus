@@ -234,3 +234,11 @@ Use `python3 scripts/compare-main-player.py --screen player-analog-clock --insta
 to compare the shared analog layout with the player reference.
 Add `--analog-style clear-minimal` or `--analog-style detailed` to capture that face
 against the same layout reference.
+
+## Folder filtering
+
+Regenerate the four supplied Filter vectors with
+`python3 scripts/import-player-assets.py --group folder-filter`. Compare the Filter
+surfaces with `scripts/compare-main-player.py --screen folder-filter-enabled --install`.
+The same script accepts `folder-filter-disabled`, `folder-filter-active` and
+`folder-filter-menu`. These screens use debug fixtures with separate preview state.

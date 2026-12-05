@@ -40,6 +40,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
     private var generation = 0L
     private var directoryCache = emptyList<LibraryDirectory>()
     private var configuration = OnboardingState()
+    private var folderFilter = FolderFilter()
     private val mutable = MutableStateFlow(LibrarySnapshot())
     val state = mutable.asStateFlow()
     private val diagnosticStore = ScanDiagnosticStore(context.getSharedPreferences("library-scan-diagnostics", 0))
@@ -85,6 +86,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 mutex.withLock {
                     mutableDiagnostics.value = diagnosticStore.load()
                     configuration = loadOnboarding(prefs)
+                    folderFilter = readFolderFilter(configuration)
                     mutableSourceConfiguration.value = configuration
                     directoryCache = db.directories()
                     val records = db.records()
@@ -171,6 +173,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
             directoryCache = emptyList()
             val version = db.commit(emptyList(), db.records().map { it.id }, playlists, directoryCache)
             configuration = loadOnboarding(prefs)
+            folderFilter = readFolderFilter(configuration)
             publish(emptyList(), playlists, version)
             mutable.value = mutable.value.copy(summary = ScanSummary())
             mutableDiagnostics.value = ScanDiagnosticHistory()
@@ -211,29 +214,75 @@ internal class LocalLibrary(private val context: Context, private val documents:
             } catch (_: Exception) { false }
         }
     }
+    private fun readFolderFilter(config: OnboardingState): FolderFilter {
+        val source = config.folders.firstOrNull()?.uri
+        return FolderFilter.decode(prefs.getString(FolderFilter.PREFERENCE_KEY, null))
+            ?.takeIf { source != null && it.source == source } ?: FolderFilter(source)
+    }
+
+    suspend fun applyFolderFilter(next: FolderFilter) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val previous = folderFilter
+            synchronized(prefs) {
+                val config = loadOnboarding(prefs)
+                check(next.source != null && next.source == configuration.folders.firstOrNull()?.uri &&
+                    next.source == config.folders.firstOrNull()?.uri && !config.resetPending) {
+                    "The main music folder changed. Reopen Filter to edit its settings."
+                }
+                if (previous == next) return@withLock
+                if (!prefs.edit().putString(FolderFilter.PREFERENCE_KEY, next.encode()).commit()) {
+                    prefs.edit().putString(FolderFilter.PREFERENCE_KEY, previous.encode()).apply()
+                    error("Could not save the folder filter. Please try again.")
+                }
+            }
+            folderFilter = next
+            val snapshot = mutable.value
+            publish(snapshot.records, snapshot.playlists, snapshot.version)
+        }
+    }
+
     private fun publish(records: List<LibraryRecord>, playlists: PlaylistLibrary, version: Long, ready: Boolean = mutable.value.ready) {
         val entries = linkedMapOf<String, FolderEntry>()
+        val tracks = mutableListOf<FolderEntry>()
+        val filteredOut = hashSetOf<String>()
         directoryCache.forEach { entries[it.id] = FolderEntry(it.id, it.name, it.parent, available = it.available) }
+        val coveredSources = hashSetOf<String>()
+        val accessibleSources = hashSetOf<String>()
+        records.forEach { record ->
+            record.paths.forEach { path ->
+                coveredSources += path.source
+                if (record.availability == Availability.AVAILABLE) accessibleSources += path.source
+            }
+        }
         configuration.folders.forEach { source ->
-            val covered = records.filter { record -> record.paths.any { it.source == source.uri } }
-            val accessible = directoryCache.firstOrNull { it.id == source.uri }?.available ?: (covered.any { it.availability == Availability.AVAILABLE } || covered.isEmpty())
+            val accessible = entries[source.uri]?.available ?: (source.uri in accessibleSources || source.uri !in coveredSources)
             entries[source.uri] = FolderEntry(source.uri, source.name, available = accessible)
         }
         records.forEach { record ->
+            var included = false
             record.paths.forEachIndexed { index, path ->
                 var parent = path.source
                 path.directories.forEachIndexed { i, id ->
                     if (id !in entries) entries[id] = FolderEntry(id, path.names[i], parent, available = record.availability == Availability.AVAILABLE)
                     parent = id
                 }
-                // Overlapping sources share one track ID; folder rows use occurrence IDs.
-                val rowId = "${record.id}:$index"
-                entries[rowId] = FolderEntry(rowId, record.filename, parent,
-                    record.track.copy(id = record.id, available = record.availability == Availability.AVAILABLE),
-                    available = record.availability == Availability.AVAILABLE)
+                if (folderFilter.includes(path)) {
+                    included = true
+                    // Overlapping sources share one track ID; folder rows use occurrence IDs.
+                    tracks += FolderEntry("${record.id}:$index", record.filename, parent,
+                        record.track.copy(id = record.id, available = record.availability == Availability.AVAILABLE),
+                        available = record.availability == Availability.AVAILABLE)
+                }
             }
+            if (folderFilter.enabled && !included) filteredOut.add(record.id)
         }
-        mutable.value = mutable.value.copy(records = records, playlists = playlists, folders = FolderTree(entries.values.toList()), version = version, ready = ready)
+        val paths = folderFilterPaths(entries.values)
+        mutable.value = mutable.value.copy(
+            records = records, playlists = playlists, version = version, ready = ready,
+            folders = filteredFolderTree(paths, tracks, folderFilter, configuration.exclusions),
+            folderFilter = folderFilter, filterFolders = paths.filter { it.path.source == folderFilter.source },
+            filteredOutIds = filteredOut
+        )
     }
     private suspend fun scan(wanted: Set<String>, triggers: Set<ScanTrigger>) = coroutineScope { scanPass(wanted, triggers, this) }
 
@@ -251,6 +300,8 @@ internal class LocalLibrary(private val context: Context, private val documents:
         mutex.withLock {
             if (config.resetPending) return
             configuration = config
+            val previousFilter = folderFilter
+            folderFilter = readFolderFilter(config)
             generation++
             startedGeneration = generation
             val before = mutable.value
@@ -260,19 +311,10 @@ internal class LocalLibrary(private val context: Context, private val documents:
             }
             val playlists = before.playlists.retaining(retained.map { it.id }.toSet())
             val removed = before.records.map { it.id }.toSet() - retained.map { it.id }.toSet()
-            val byDirectory = directoryCache.associateBy { it.id }
-            directoryCache = directoryCache.filter { directory ->
-                var current: LibraryDirectory? = directory
-                var allowed = config.folders.any { it.uri == directory.source }
-                val visited = mutableSetOf<String>()
-                while (current != null && visited.add(current.id)) {
-                    if (current.id in config.exclusions) allowed = false
-                    current = byDirectory[current.parent]
-                }
-                allowed
-            }
+            val sources = config.folders.mapTo(hashSetOf()) { it.uri }
+            directoryCache = directoryCache.filter { it.source in sources }
             val version = timings.measure(ScanStage.COMMIT) { db.commit(retained.filter { before.byId[it.id] != it }, removed, playlists, directoryCache) }
-            if (version != before.version || configChanged) timings.measure(ScanStage.PUBLISH) { publish(retained, playlists, version) }
+            if (version != before.version || configChanged || folderFilter != previousFilter) timings.measure(ScanStage.PUBLISH) { publish(retained, playlists, version) }
             mutable.value = mutable.value.copy(summary = summary)
         }
         context.contentResolver.let { resolver -> observers.forEach { runCatching { resolver.unregisterContentObserver(it) } }; observers.clear() }
@@ -377,7 +419,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 val sourceSeen = seen.getOrPut(source.uri) { mutableSetOf() }
                 var complete = true
                 val visited = mutableSetOf<String>()
-                suspend fun walk(id: String, directories: List<String>, names: List<String>) {
+                suspend fun walk(id: String, directories: List<String>, names: List<String>, includeAudio: Boolean) {
                     currentCoroutineContext().ensureActive()
                     flushIfDue()
                     if (!visited.add(id)) { complete = false; return }
@@ -396,8 +438,22 @@ internal class LocalLibrary(private val context: Context, private val documents:
                             val name = it.getString(1) ?: docId
                             val mime = it.getString(2) ?: ""
                             if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                if (uri.toString() !in config.exclusions) walk(docId, directories + uri.toString(), names + name)
-                            } else if (audioCandidate(name, mime) || documentLocation(tree, docId) in originalsByLocation) {
+                                val child = uri.toString()
+                                val includeChildAudio = includeAudio && child !in config.exclusions
+                                if (includeChildAudio || !includeAudio) {
+                                    walk(docId, directories + child, names + name, includeChildAudio)
+                                } else if (source == config.folders.firstOrNull()) {
+                                    try {
+                                        walk(docId, directories + child, names + name, false)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (exception: Exception) {
+                                        // This branch is traversed for the editor only.
+                                        complete = false
+                                        summary = summary.copy(failures = summary.failures + "$name: ${exception.message ?: "Folder unavailable"}")
+                                    }
+                                }
+                            } else if (includeAudio && (audioCandidate(name, mime) || documentLocation(tree, docId) in originalsByLocation)) {
                                 val location = documentLocation(tree, docId)
                                 sourceSeen.add(location)
                                 val path = LibraryPath(source.uri, directories, names)
@@ -436,7 +492,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
                     }
                 }
                 try {
-                    walk(DocumentsContract.getTreeDocumentId(tree), emptyList(), emptyList())
+                    walk(DocumentsContract.getTreeDocumentId(tree), emptyList(), emptyList(), true)
                     if (complete) completed.add(source.uri) else summary = summary.copy(incomplete = true)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (exception: Exception) {

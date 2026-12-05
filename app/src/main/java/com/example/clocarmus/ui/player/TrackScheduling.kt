@@ -149,6 +149,27 @@ internal data class TrackQueue(
         }
     }
 }
+internal fun TrackQueue.excludingTracks(excluded: Set<String>, available: (String) -> Boolean): TrackQueue {
+    if (excluded.isEmpty()) return this
+    val removed = (entries.asSequence() + originalEntries.asSequence())
+        .filter { it.trackId in excluded }.mapTo(hashSetOf()) { it.id }
+    if (removed.isEmpty()) return this
+    val currentRemoved = currentId in removed
+    val next = if (currentRemoved) entries.drop(currentIndex + 1)
+        .firstOrNull { it.id !in removed && available(it.trackId) } else null
+    val advanced = if (next != null) select(next.id) else this
+    return advanced.copy(
+        entries = entries.filterNot { it.id in removed },
+        originalEntries = originalEntries.filterNot { it.id in removed },
+        currentId = if (currentRemoved) next?.id else currentId,
+        stopAfterId = stopAfterId?.takeUnless(removed::contains),
+        scheduledIds = if (currentRemoved && next == null) emptyList() else advanced.scheduledIds.filterNot(removed::contains),
+        resumeAfterStop = !currentRemoved && resumeAfterStop,
+        consumedIds = advanced.consumedIds - removed,
+        replayIds = advanced.replayIds - removed
+    )
+}
+
 internal data class QueueCompletion(val queue: TrackQueue, val playing: Boolean)
 
 /** Constant-space preview for virtualized rows; only a drop commits a new queue list. */
