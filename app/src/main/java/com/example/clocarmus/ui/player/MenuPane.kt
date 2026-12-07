@@ -34,10 +34,18 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
 
+internal val PlaybackControlPressedColor = Color(0xffff7f2a)
+internal const val PLAYER_NAVIGATION_CENTER_X = 141f
+internal const val PLAYER_NAVIGATION_CENTER_Y = 106f
+internal const val PLAYER_NAVIGATION_BUTTON_SIZE = 172f
+
 /** Menu content on the same 1000 × 1236 grid as the player and persistent clock. */
 @Composable
 internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack: () -> Unit, onDestination: (String) -> Unit) {
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed, grid, 55f, 20f, 172f, 172f, onBack)
+    val backSize = PLAYER_NAVIGATION_BUTTON_SIZE
+    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed, grid,
+        PLAYER_NAVIGATION_CENTER_X - backSize / 2, PLAYER_NAVIGATION_CENTER_Y - backSize / 2,
+        backSize, backSize, onBack)
 
     val pager = rememberPagerState(initialPage = page) { 2 }
     val scope = rememberCoroutineScope()
@@ -62,7 +70,7 @@ internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack
                 MenuCategory("Folders", "FOLDERS", R.drawable.menu_folders, R.drawable.menu_folders_pressed,
                     pageGrid, 171f, 20f, 183f, onDestination)
                 MenuCategory("Filter", "FILTER", R.drawable.folder_filter_filter_icon, R.drawable.folder_filter_filter_icon,
-                    pageGrid, 508f, 20f, 183f, onDestination, pressedTint = Color(0xffff7f2a))
+                    pageGrid, 508f, 20f, 183f, onDestination, pressedTint = PlaybackControlPressedColor)
             }
         }
     }

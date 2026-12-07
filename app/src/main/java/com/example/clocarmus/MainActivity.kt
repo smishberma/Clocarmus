@@ -1,6 +1,7 @@
 package com.example.clocarmus
 
 import android.content.Intent
+import android.media.AudioManager
 import com.example.clocarmus.launcher.LauncherController
 import android.os.Bundle
 import android.os.Build
@@ -142,6 +143,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        volumeControlStream = AudioManager.STREAM_MUSIC
         if (::launcher.isInitialized) launcher.reconcile()
     }
 

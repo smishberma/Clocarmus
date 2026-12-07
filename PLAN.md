@@ -16,12 +16,41 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Clip Volume and Seek Fills to the Rounded Track
+
+Agreed 2026-12-07 · Implemented. This visual fix applies wherever the shared volume and seek sliders appear.
+
+- At zero volume or zero playback progress, the active fill is empty. Keep the volume speaker icon visible.
+- Just above zero, show only the part of the white fill’s rounded tip that falls inside the pill-shaped track. As the value increases, the sliver grows into the rounded fill. Keep the white fill inside the track outline throughout playback and dragging. See the [slider redesign](design/screens/main-player-screen/redesign/slider-redesign.png).
+- Verify both sliders at zero, just above zero, midrange and maximum. Check the curved left edge as each slider returns to zero.
+
+Draw the small sliver from the two visible arcs. Intersecting the rounded paths with `Path.op` caused a native graphics crash on API 23.
+
+The rendering regression test passed on `headunit_a6` (API 23) and `headunit_a10` (API 29).
+
+### Main Player and Shared Playback Controls Redesign
+
+Agreed 2026-12-07 · Implemented. This reference supersedes earlier player layouts wherever controls have moved or changed. Use the artwork bounds, metadata spacing, button centers and slider positions from the [main player redesign](design/screens/main-player-screen/redesign/ui-redesign.png).
+
+- Use the six-dot Menu glyph on the main player and center it at (139, 106) on the reference grid, aligned with the controls below it. Scale the glyph proportionally to 54.72% of the Back button's visible height and use the shared orange pressed color. Use the same volume slider bounds on the player, menu, and other playback panes, starting at (283, 61) with a size of 434 × 83. Center the main player's Manage playlists button vertically on the volume slider. These header positions take precedence over the redesign image.
+- Preserve the proportional landscape split and existing right-hand-drive pane swap. In the player pane, arrange Track info, Rewind 10 seconds and Repeat down the left side of the artwork at x=139 on the reference grid. Arrange Manage playlists, Queues, Notifications and Shuffle down the right at x=861 so the columns are equally spaced from the artwork. Remove the on-screen Forward 10 seconds button and its touch target.
+- Size the Manage playlists button at 109.2 grid units when closed and 131.25 when open.
+- Center Track info at y=233, Queues at y=223, and both Repeat and Shuffle at y=554 on the reference grid.
+- Size the Rewind 10 seconds button at 85.5 grid units.
+- Center Play/Pause in a white circle with a black play or pause symbol. Pressing it changes the whole circle to the shared pressed color. Give it a touch target slightly larger than the visible circle. Bring Previous and Next inward to the reference positions. Use this shared transport layout wherever playback controls appear, including browsers, settings and overlays.
+- Match the white circles for Repeat one and Repeat all to the size of the active Shuffle circle.
+- Below Queues, show the crossed-out bell at 40% opacity while idle. It ignores taps and exposes no click action. When Folder Filter is enabled, replace the bell with the Filter on icon at full opacity and 121% of the idle icon's size. Tapping it opens the existing Folder Filter screen. Both states dim with the other controls on inactivity. Disabling Filter restores the idle bell. Remove the old Filter icon and touch target beside Play/Pause on every screen. The notification position on the main player is the sole location for this indicator.
+- Give volume and seek a pill-shaped track at 30% white opacity and a solid white active fill with rounded ends. Retain the volume speaker glyph. Move seek slightly upward with the time labels above it and remove its separate visible thumb. Apply the styling everywhere these sliders appear. Preserve drag target sizes, drag-only gestures, live volume changes and seek preview with commit on release.
+- Build and compare the main player with the redesign on `headunit_a6`. Check both Play/Pause states and whole-circle press feedback, idle and active notification taps before and after dimming, and slider dragging near both ends. Check a browser and Settings for consistent shared controls and removal of the former Filter shortcut.
+
+Validation on `headunit_a6` (API 23, 1280×720) covered both Play/Pause states and press feedback, slider endpoint drags, both notification states before and after dimming, and the shared controls in All Tracks, Settings, and Track Info. The debug build, compatibility verification, lint, 257 JVM tests, and three Filter navigation tests passed. The opt-in shuffle scalability benchmark was skipped. Captures are in `build/visual-comparison/shared-playback-redesign/`. Physical head-unit validation remains pending.
+
 ### Design
 
 Use `design/01-main-player.png` as the primary reference, the remaining screen mockups for flows, and `design/design-system-ref.png` for styling. Final name: **Clocarmus**. Use the supplied logo assets and Inter typography; confirm font asset availability and licensing before bundling.
 
 - Landscape-only, fixed 50/50 left/right division across supported landscape sizes. Full-screen by default; the opt-in status-bar setting applies during normal use, while splash/onboarding remain full-screen.
-- Left side: album artwork, title, artist, album, year directly below album, playback controls, progress, volume, shuffle, repeat, and +/-10-second controls. Browsing/settings replace left-side content.
+- Left side: album artwork, title, artist, album, year directly below album, playback controls, progress, volume, shuffle, repeat, and Rewind 10 seconds. Browsing/settings replace left-side content.
 - Right side by default: persistent day, digital clock, and date during normal app use, including browsing/settings. Settings > Display > Change to right-hand drive (RHD) swaps the clock to the left and the player/browsers/settings/panels to the right, preserving the split and centered divider styles. Splash and onboarding follow their separate full-screen mockups.
 - Retain previous, play/pause, and next controls across browsing/settings, as shown.
 - Keep the screen awake while the app UI is visible, even when paused; do not hold the display awake from the background.
@@ -73,7 +102,7 @@ Validation: `assembleDebug`, all 94 unit tests, and `lintDebug` pass (0 lint err
 
 ### Main-player inactivity fading
 
-- Menu, Manage playlists, Shuffle, Repeat, Skip forward 10 seconds, Skip backward 10 seconds, Queues, and Track info fade. The optional Launcher-mode drawer button joins this group when visible (nine controls with Launcher mode enabled, otherwise eight). All other elements retain their normal appearance.
+- Menu, Manage playlists, Shuffle, Repeat, Rewind 10 seconds, Queues, Track info, and the bell/Filter indicator fade. The optional Launcher-mode drawer button joins this group when visible (nine controls with Launcher mode enabled, otherwise eight). All other elements retain their normal appearance.
 - While the main player is active, 10 seconds without touch starts a 500 ms animation from 100% to 20% opacity, regardless of whether music is playing or paused.
 - Apply opacity to each control's existing appearance, including inactive Shuffle/Repeat styling; preserve active/inactive distinctions, hit areas, and accessibility semantics.
 - Touch anywhere on the player, including the clock pane, immediately restores all visible fading-group controls to full opacity. The same touch still performs its normal button or slider action; do not consume it merely to restore visibility.
@@ -94,15 +123,16 @@ Implemented in the shared slider component, replacing tap-to-coordinate interact
 
 #### Track seek bar
 
-- Require dragging from the visible thumb's hit area. During a valid drag, show the preview position through the thumb, filled progress, and elapsed-time label, without issuing playback seeks.
+- Require dragging from the filled bar's endpoint hit area. During a valid drag, show the preview position through the filled progress and elapsed-time label, without issuing playback seeks.
 - On normal release, commit the preview position with one seek. Keep the current playing/paused state; dragging does not implicitly pause or resume playback.
 - On gesture cancellation, discard the preview and display the actual playback position without seeking. If the selected track changes during the gesture, cancel it rather than applying an old preview to a new track.
-- Do not allow scrubbing without a valid seekable track/duration. Preserve the existing +/-10-second controls and intentional accessibility progress adjustments; the drag-only requirement applies to pointer interaction.
+- Do not allow scrubbing without a valid seekable track/duration. Preserve Rewind 10 seconds and intentional accessibility progress adjustments. The drag-only requirement applies to pointer interaction.
 
 #### Volume slider
 
-- Keep its existing visual design with no visible thumb. The filled bar's endpoint is the invisible drag target, using the generous hit area above.
+- The filled bar's endpoint is the invisible drag target, using the generous hit area above.
 - Update Android media volume continuously after a valid horizontal drag begins, giving audible feedback. Do not defer volume changes until release, and do not adjust volume merely because the pointer touches the bar.
+- Route volume buttons to media volume while Clocarmus is in the foreground, including during pause. Animate the fill over 160 ms when Android reports an external media-volume change. Start from the current fill position if another hardware step arrives mid-animation. In-app drags move the fill with the finger and apply Android volume steps immediately.
 - On cancellation, retain the last applied volume; do not unexpectedly revert an audible adjustment. Preserve hardware volume keys and intentional accessibility progress adjustments.
 
 #### Shared interaction rules
@@ -816,7 +846,7 @@ Implementation (2026-11-16): fixed drawer-specific SVG actions, page-one opening
 
 Agreed on 2026-12-04. Implemented in the player and local library. The first configured grant is the main source when multiple grants are present.
 
-- Place **Filter** beside Folders on the second menu page. Match the other categories’ orange pressed state. While filtering is enabled, show the supplied shortcut between Pause and Next throughout the screens that share the player transport. Render it at a fixed 50% opacity across those screens. Tapping it opens Filter directly. Back returns to the screen that opened it. Hide it when disabled and preserve the existing transport layout. Reuse the existing clock, volume, navigation and transport controls. [Menu](design/screens/folder-filter/folder-filter-menu.png) · [Main player](design/screens/folder-filter/folder-filter-active-main-player.png) · [SVG assets](design/assets/folder-filter/)
+- Place **Filter** beside Folders on the second menu page. Match the other categories’ orange pressed state. The main player's notification position displays the direct shortcut while filtering is enabled, as specified in the Main Player and Shared Playback Controls Redesign. Back returns to the screen that opened Filter. [Menu](design/screens/folder-filter/folder-filter-menu.png) · [SVG assets](design/assets/folder-filter/)
 - Use the main source selected in onboarding or Settings as the checkable root. Show the full folder tree within that grant, including excluded branches. Show folders only. Tapping a folder label or expander expands or collapses its children. Tapping the checkbox changes selection. Tracks directly inside a folder follow that folder’s checkbox.
 - Begin with every folder checked. Checking or unchecking a folder sets the entire branch to that value and clears earlier descendant exceptions. The user can then change any child independently. Newly discovered subfolders inherit their parent’s choice. Checking the root selects everything again.
 - When disabled, render the Enable toggle and folder tree at 50% opacity. Keep the toggle operable and lock row expansion and checkbox edits. Enabling restores full opacity and the remembered selection. **Deselect all**, immediately right of the volume bar, clears every checkmark in either state. An enabled filter with an empty selection includes zero tracks. A disabled filter makes the whole source playable, even with an empty remembered selection. [Disabled screen](design/screens/folder-filter/folder-filter-disabled.png) · [Enabled screen](design/screens/folder-filter/folder-filter-enabled.png)

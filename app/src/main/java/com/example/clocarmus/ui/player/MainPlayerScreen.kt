@@ -8,11 +8,6 @@ import kotlinx.coroutines.sync.withLock
 
 import android.content.Context
 import android.widget.Toast
-import android.media.AudioManager
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -28,7 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -40,18 +35,16 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.PlatformTextStyle
@@ -60,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.clocarmus.R
@@ -74,6 +66,13 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val VOLUME_SLIDER_TOP = 61f
+private const val VOLUME_SLIDER_HEIGHT = 83f
+private const val PLAYER_LEFT_COLUMN_X = 139f
+private const val PLAYER_RIGHT_COLUMN_X = 1000f - PLAYER_LEFT_COLUMN_X
+private const val PLAYER_REPEAT_SHUFFLE_Y = 554f
+private const val ACTIVE_PLAYBACK_TOGGLE_SIZE = 92f
 
 /** A uniformly scaled reference grid, centered within each half of the landscape display. */
 internal class PlayerGrid(width: Float, height: Float) {
@@ -233,27 +232,16 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         }
     }
     val recordDemoStart: (TrackMenuEntry) -> Unit = { if (fixture) updatePlaylists(playlistLibrary.playbackStarted(it, System.currentTimeMillis())) }
-    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val maxVolume = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
-    var volume by remember { mutableFloatStateOf(if (referencePreview) .62f else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume) }
+    val volume = rememberMediaVolumeSlider(referencePreview)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(audio, lifecycle, referencePreview) {
-        val syncVolume = {
-            if (!referencePreview) volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
+    DisposableEffect(lifecycle, fixture, repository) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && !fixture) {
+                repository.refresh(trigger = com.example.clocarmus.library.ScanTrigger.FOREGROUND)
+            }
         }
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { syncVolume() }
-        }
-        val lifecycleObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) { syncVolume(); if (!fixture) repository.refresh(trigger = com.example.clocarmus.library.ScanTrigger.FOREGROUND) }
-        }
-        context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
-        lifecycle.addObserver(lifecycleObserver)
-        syncVolume()
-        onDispose {
-            context.contentResolver.unregisterContentObserver(observer)
-            lifecycle.removeObserver(lifecycleObserver)
-        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
     val playback = remember { if (fixture) null else (context.applicationContext as com.example.clocarmus.ClocarmusApplication).playback }
     var playing by if (fixture) remember { mutableStateOf(referencePreview) } else playback!!.playingState
@@ -576,11 +564,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                 if (appearanceDropdown != null) Modifier.clearAndSetSemantics {} else Modifier) {
                 BoxWithConstraints(Modifier.fillMaxHeight()) {
                     val grid = PlayerGrid(maxWidth.value, maxHeight.value)
-                    PlayerSlider(volume, {
+                    PlayerSlider(volume.value, {
                         browsingReturn.interaction()
-                        volume = it
-                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (it * maxVolume).toInt(), 0)
-                    }, grid.place(283f, 61f, 434f, 83f), "Media volume", grid.scale, volume = true, pointers = sliderPointers)
+                        volume.setFromSlider(it)
+                    }, grid.place(283f, VOLUME_SLIDER_TOP, 434f, VOLUME_SLIDER_HEIGHT),
+                        "Media volume", grid.scale, volume = true, pointers = sliderPointers)
                     Box(Modifier.fillMaxSize().alpha(sourceOpacity)
                         .then(if (overlayDestination != null) Modifier.clearAndSetSemantics {} else Modifier)) {
                         PlayerPaneCrossfade(paneDestination) { displayed ->
@@ -709,7 +697,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     collectionsOpen -> R.drawable.collections_playlist_button_toggle_on
                                     selectedTrackId?.let(playlistLibrary::hasMembership) == true -> R.drawable.collections_track_present_in_playlists
                                     else -> R.drawable.collections_playlist_button_untoggled
-                                }, grid, 850f, 106f, if (collectionsOpen) 125f else 104f,
+                                }, grid, PLAYER_RIGHT_COLUMN_X, VOLUME_SLIDER_TOP + VOLUME_SLIDER_HEIGHT / 2,
+                                    if (collectionsOpen) 131.25f else 109.2f,
                                     state = if (collectionsOpen) "Expanded" else "Collapsed", opacity = controlOpacity,
                                     enabled = selectedTrack != null) {
                                     if (collectionsOpen) closeCollections() else collectionsTarget = selectedTrackId
@@ -723,11 +712,12 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         }
                                     }
                                 }
-                                if (artwork != null) Image(artwork!!, "Album artwork", grid.place(273f, 187f, 457f, 457f), contentScale = ContentScale.Fit)
+                                if (artwork != null) Image(artwork!!, "Album artwork", grid.place(292f, 185f, 416f, 416f), contentScale = ContentScale.Fit)
                                 else Image(painterResource(R.drawable.player_no_album_art), "No album artwork",
-                                    grid.place(273f, 187f, 457f, 457f), contentScale = ContentScale.Fit)
+                                    grid.place(292f, 185f, 416f, 416f), contentScale = ContentScale.Fit)
                                 AssetButton("Shuffle", if (shuffle) R.drawable.player_shuffle_active else R.drawable.player_shuffle_inactive,
-                                    grid, 141f, 230f, 90f, if (shuffle) "On" else "Off", opacity = controlOpacity) {
+                                    grid, PLAYER_RIGHT_COLUMN_X, PLAYER_REPEAT_SHUFFLE_Y, ACTIVE_PLAYBACK_TOGGLE_SIZE,
+                                    if (shuffle) "On" else "Off", opacity = controlOpacity) {
                                     if (!fixture) playback!!.toggleShuffle() else {
                                         shuffle = !shuffle
                                         val head = queue.entries.take(queue.currentIndex + 1)
@@ -741,17 +731,20 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     1 -> R.drawable.player_repeat_one_active
                                     2 -> R.drawable.player_repeat_active
                                     else -> R.drawable.player_repeat_inactive
-                                }, grid, 846f, 230f, 78.3f, when (repeat) { 1 -> "Repeat one"; 2 -> "Repeat all"; else -> "Off" }, opacity = controlOpacity) { repeat = (repeat + 1) % 3 }
-                                AssetButton("Rewind 10 seconds", R.drawable.player_skip_10sec_backward, grid, 141f, 409f, 90f, opacity = controlOpacity) { position = (position - 10).coerceAtLeast(0f) }
-                                AssetButton("Forward 10 seconds", R.drawable.player_skip_10sec_forward, grid, 846f, 409f, 90f, opacity = controlOpacity) { position = (position + 10).coerceAtMost(duration ?: 225f) }
-                                AssetButton("Queues", R.drawable.player_queue_button, grid, 141f, 624f, 67.5f,
+                                }, grid, PLAYER_LEFT_COLUMN_X, PLAYER_REPEAT_SHUFFLE_Y,
+                                    if (repeat == 0) 78.3f else ACTIVE_PLAYBACK_TOGGLE_SIZE,
+                                    when (repeat) { 1 -> "Repeat one"; 2 -> "Repeat all"; else -> "Off" },
+                                    opacity = controlOpacity) { repeat = (repeat + 1) % 3 }
+                                AssetButton("Rewind 10 seconds", R.drawable.player_skip_10sec_backward, grid, PLAYER_LEFT_COLUMN_X, 396f, 85.5f, opacity = controlOpacity) { position = (position - 10).coerceAtLeast(0f) }
+                                AssetButton("Queues", R.drawable.player_queue_button, grid, PLAYER_RIGHT_COLUMN_X, 223f, 70f,
                                     opacity = controlOpacity) { queueOpen = true; menuOpen = true; browsingReturn.trackSelected() }
-                                AssetButton("Track info", R.drawable.player_info_icon, grid, 846f, 612f, 67.5f,
+                                PlayerNotification(grid, appliedFilter.enabled, controlOpacity, openFilter)
+                                AssetButton("Track info", R.drawable.player_info_icon, grid, PLAYER_LEFT_COLUMN_X, 233f, 69f,
                                     opacity = controlOpacity, enabled = selectedTrackId != null) {
                                     browsingReturn.cancel()
                                     openInfo(TrackInfoRequest(selectedTrackId!!, TrackInfoDestination.MAIN_PLAYER))
                                 }
-                                PlayerLabel(selectedTitle ?: if (fixture) "Superman" else "No track selected", grid.place(70f, 670f, 860f, 72f), 54f * grid.scale, bold = true, marquee = true)
+                                PlayerLabel(selectedTitle ?: if (fixture) "Superman" else "No track selected", grid.place(70f, 623f, 860f, 72f), 54f * grid.scale, bold = true, marquee = true)
                                 val playerArtist = selectedTrack?.artist?.ifBlank { "Unknown artist" }
                                 val playerYear = if (selectedTitle == null && fixture) "2002"
                                     else com.example.clocarmus.library.releaseYear(selectedTrack?.year, selectedTrack?.tags?.releaseDate)
@@ -769,11 +762,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 )
                                 PlayerSlider(if (duration != null) position / duration else 0f,
                                     { if (duration != null) position = it * duration },
-                                    grid.place(79f, 970f, 841f, 87f), "Track position", grid.scale,
+                                    grid.place(87f, 966f, 831f, 87f), "Track position", grid.scale,
                                     enabled = seekable, gestureKey = queue.currentId to duration, pointers = sliderPointers,
                                     onPreview = { seekPreview = it })
-                                PlayerLabel(formatPosition(displayedPosition), grid.place(79f, 925f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterStart)
-                                PlayerLabel(duration?.let(::formatPosition) ?: "--:--", grid.place(740f, 925f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterEnd)
+                                PlayerLabel(formatPosition(displayedPosition), grid.place(79f, 914f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterStart)
+                                PlayerLabel(duration?.let(::formatPosition) ?: "--:--", grid.place(741f, 914f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterEnd)
                             }
                             if (displayed.root == PlayerPaneRoot.COLLECTIONS) {
                                 TrackCollectionsPopup(grid, playlistLibrary, displayed.collectionTrack!!,
@@ -849,21 +842,22 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 }, onClose = closeCollections)
                         }
                     }
-                    AssetButton("Previous track", R.drawable.player_skip_back, grid, 108f, 1136f, 74f, pressedAsset = R.drawable.player_skip_back_pressed) { browsingReturn.interaction(); stepTrack(-1) }
-                    AssetButton(if (playing) "Pause" else "Play", if (playing) R.drawable.player_pause else R.drawable.player_play,
-                        grid, 508f, 1137f, 123f, pressedAsset = if (playing) R.drawable.player_pause_pressed else R.drawable.player_play_pressed) { browsingReturn.interaction(); if (!fixture) { if (playing) playback!!.pause() else playback!!.play() } else if (playing) playing = false else {
+                    AssetButton("Previous track", R.drawable.player_skip_back, grid, 157f, 1136f, 74f, pressedAsset = R.drawable.player_skip_back_pressed) { browsingReturn.interaction(); stepTrack(-1) }
+                    PlayPauseButton(grid, playing) {
+                        browsingReturn.interaction()
+                        if (!fixture) {
+                            if (playing) playback!!.pause() else playback!!.play()
+                        } else if (playing) {
+                            playing = false
+                        } else {
                             val before = queue.currentId
                             val resumed = queue.resume(available)
                             queue = resumed.queue; playing = resumed.playing
                             if (queue.currentId != before) position = 0f
                             if (playing) playlistTracks.firstOrNull { it.id == queue.current?.trackId }?.let(recordDemoStart)
-                        } }
-                    if (appliedFilter.enabled) {
-                        AssetButton("Filter", R.drawable.folder_filter_filter_active_icon_main_player, grid,
-                            706f, 1137f, 92f, state = if (filterOpen) "Open" else "On", opacity = 0.5f,
-                            onClick = openFilter)
+                        }
                     }
-                    AssetButton("Next track", R.drawable.player_skip_next, grid, 891f, 1136f, 74f, pressedAsset = R.drawable.player_skip_next_pressed) { browsingReturn.interaction(); stepTrack(1) }
+                    AssetButton("Next track", R.drawable.player_skip_next, grid, 842f, 1136f, 74f, pressedAsset = R.drawable.player_skip_next_pressed) { browsingReturn.interaction(); stepTrack(1) }
                 }
                 BoxWithConstraints(Modifier.fillMaxHeight()) {
                     PlayerPaneCrossfade(drawerOpen) { open ->
@@ -910,12 +904,12 @@ private fun PlayerMetadata(grid: PlayerGrid, artist: String, album: String, year
     var pressed by remember { mutableStateOf(false) }
     val openArtist by rememberUpdatedState(onOpenArtist)
     val color = if (pressed && onOpenArtist != null) Color(0xff999999) else Color.White
-    PlayerLabel(artist, grid.place(70f, 744f, 860f, 57f), 48f * grid.scale, color = color, marquee = true)
-    PlayerLabel(album, grid.place(60f, 802f, 880f, 57f), 48f * grid.scale, color = color, marquee = true)
-    year?.let { PlayerLabel(it, grid.place(70f, 859f, 860f, 57f), 48f * grid.scale, color = color) }
+    PlayerLabel(artist, grid.place(70f, 708f, 860f, 57f), 48f * grid.scale, color = color, marquee = true)
+    PlayerLabel(album, grid.place(60f, 773f, 880f, 57f), 48f * grid.scale, color = color, marquee = true)
+    year?.let { PlayerLabel(it, grid.place(70f, 838f, 860f, 57f), 48f * grid.scale, color = color) }
 
     if (onOpenArtist != null) {
-        Box(grid.place(168f, 742f, 693f, 180f)
+        Box(grid.place(168f, 706f, 693f, 195f)
             .semantics {
                 contentDescription = "Artist options"
                 onLongClick(label = "Open artist options") {
@@ -940,30 +934,60 @@ private fun PlayerMetadata(grid: PlayerGrid, artist: String, album: String, year
 }
 
 @Composable
-private fun MenuButton(grid: PlayerGrid, opacity: Float, onClick: () -> Unit) {
-    val buttonSize = 178f * 0.95f
+private fun PlayerNotification(grid: PlayerGrid, filterEnabled: Boolean, opacity: Float, onOpenFilter: () -> Unit) {
+    val x = PLAYER_RIGHT_COLUMN_X
+    val y = 388f
+    val iconSize = 54f
+    if (filterEnabled) {
+        AssetButton("Filter", R.drawable.folder_filter_filter_active_icon_main_player, grid,
+            x, y, (iconSize * 1.21f) / 0.8f, state = "On", opacity = opacity, onClick = onOpenFilter)
+    } else {
+        Image(painterResource(R.drawable.player_notifications_off), "Notifications off",
+            grid.place(x - iconSize / 2, y - iconSize / 2, iconSize, iconSize).alpha(0.4f * opacity))
+    }
+}
+
+@Composable
+private fun PlayPauseButton(grid: PlayerGrid, playing: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val viewConfiguration = LocalViewConfiguration.current
-    val exactTouchBounds = remember(viewConfiguration) {
-        object : ViewConfiguration by viewConfiguration {
-            override val minimumTouchTargetSize = DpSize.Zero
+    Box(grid.touchTarget(502f, 1136f, 145f)
+        .semantics { contentDescription = if (playing) "Pause" else "Play" }
+        .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size((125f * grid.scale).dp)
+            .background(if (pressed) PlaybackControlPressedColor else Color.White, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Image(painterResource(if (playing) R.drawable.player_pause else R.drawable.player_play), null,
+                Modifier.offset(x = (if (playing) 0f else 4f).times(grid.scale).dp).size((57f * grid.scale).dp),
+                colorFilter = ColorFilter.tint(Color.Black))
         }
     }
-    // Keep the original 48×48 SVG canvas for drawing. Its visible pill occupies
-    // x=0..48, y=12.979..34.0575 (including the border stroke).
-    Box(grid.place(141f - buttonSize / 2, 106f - buttonSize / 2, buttonSize, buttonSize).alpha(opacity)) {
-        Image(painterResource(if (pressed) R.drawable.player_menu_button_pressed else R.drawable.player_menu_button),
-            null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        // Restrict only this button's hit area, including the rounded corners.
-        // Compose's default minimum touch target would otherwise extend past it.
-        CompositionLocalProvider(LocalViewConfiguration provides exactTouchBounds) {
-            Box(Modifier.offset(y = (buttonSize * 12.979f / 48f * grid.scale).dp)
-                .size((buttonSize * grid.scale).dp, (buttonSize * 21.0785f / 48f * grid.scale).dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .semantics { contentDescription = "Menu" }
-                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick))
-        }
+}
+
+@Composable
+private fun MenuButton(grid: PlayerGrid, opacity: Float, onClick: () -> Unit) {
+    val buttonWidth = PLAYER_NAVIGATION_BUTTON_SIZE
+    // Use the Back pill's visible height as the baseline for the touch target.
+    val buttonHeight = buttonWidth * 5.576f / 12.7f
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Box(
+        modifier = grid.place(
+            PLAYER_LEFT_COLUMN_X - buttonWidth / 2, PLAYER_NAVIGATION_CENTER_Y - buttonHeight / 2,
+            buttonWidth, buttonHeight
+        ).alpha(opacity)
+            .semantics { contentDescription = "Menu" }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painterResource(R.drawable.player_menu_button_new),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(0.5472f),
+            contentScale = ContentScale.Fit,
+            colorFilter = if (pressed) ColorFilter.tint(PlaybackControlPressedColor) else null
+        )
     }
 }
 
