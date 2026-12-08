@@ -24,6 +24,25 @@ import com.example.clocarmus.R
 import kotlin.math.acos
 
 @Composable
+internal fun MediaVolumeSlider(
+    state: MediaVolumeSliderState,
+    modifier: Modifier,
+    scale: Float,
+    pointers: SliderPointers,
+    onInteraction: () -> Unit
+) {
+    // Read animation frames here so they only recompose the volume control.
+    PlayerSlider(
+        value = state.value,
+        onValueChange = {
+            onInteraction()
+            state.setFromSlider(it)
+        },
+        modifier = modifier, label = "Media volume", scale = scale, volume = true, pointers = pointers
+    )
+}
+
+@Composable
 internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier,
                          label: String, scale: Float, volume: Boolean = false,
                          enabled: Boolean = true, gestureKey: Any? = Unit, pointers: SliderPointers,

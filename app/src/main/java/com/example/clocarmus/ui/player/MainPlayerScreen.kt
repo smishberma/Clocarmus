@@ -565,11 +565,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                 if (appearanceDropdown != null) Modifier.clearAndSetSemantics {} else Modifier) {
                 BoxWithConstraints(Modifier.fillMaxHeight()) {
                     val grid = PlayerGrid(maxWidth.value, maxHeight.value)
-                    PlayerSlider(volume.value, {
-                        browsingReturn.interaction()
-                        volume.setFromSlider(it)
-                    }, grid.place(283f, VOLUME_SLIDER_TOP, 434f, VOLUME_SLIDER_HEIGHT),
-                        "Media volume", grid.scale, volume = true, pointers = sliderPointers)
+                    MediaVolumeSlider(
+                        volume, grid.place(283f, VOLUME_SLIDER_TOP, 434f, VOLUME_SLIDER_HEIGHT),
+                        grid.scale, sliderPointers, onInteraction = browsingReturn::interaction
+                    )
                     Box(Modifier.fillMaxSize().alpha(sourceOpacity)
                         .then(if (overlayDestination != null) Modifier.clearAndSetSemantics {} else Modifier)) {
                         PlayerPaneCrossfade(paneDestination) { displayed ->
