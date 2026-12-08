@@ -52,8 +52,12 @@ sample tracks and a fixed clock. After checking animations, stop that activity a
 launch without preview extras to restore the user's normal library view.
 
 Menu category pages use the shared Compose horizontal pager within the category
-area. Settings, paging dots and persistent controls remain stationary; horizontal
+area. The Settings gear beside the volume slider, tappable dots centered below
+the categories, and persistent controls stay fixed during swipes. Horizontal
 swipes stop at each end. Library destinations, including Years and each year's
 tracks, retain the shared crossfade. The menu page survives browser Back navigation
 and resets when Menu is opened anew from the player. Year browser state keys include
 the selected year, keeping searches and scroll positions independent.
+
+Browser Search and the drawer’s Search apps control share the Menu Settings
+gear’s center within their respective panes.

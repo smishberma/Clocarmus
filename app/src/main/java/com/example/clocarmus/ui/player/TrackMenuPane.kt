@@ -98,6 +98,20 @@ internal fun TrackMenuPane(
     selectedId, playing, scroll, query, onQuery, onSearchVisibilityChanged, onSearchEdited,
     onBack, onSelect, subtitle = artist?.uppercase(java.util.Locale.ROOT), trackRows = true, emptyMessage = emptyMessage)
 
+internal const val SEARCH_ICON_SCALE = 0.66f
+private const val BROWSER_SEARCH_TARGET_SIZE = 87f
+internal const val BROWSER_SEARCH_ICON_SIZE = BROWSER_SEARCH_TARGET_SIZE * SEARCH_ICON_SCALE
+
+@Composable
+internal fun BrowserSearchButton(grid: PlayerGrid, label: String, onClick: () -> Unit) {
+    Box(grid.touchTarget(HEADER_ACTION_CENTER_X, VOLUME_SLIDER_CENTER_Y, BROWSER_SEARCH_TARGET_SIZE)
+        .semantics { contentDescription = label }
+        .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.track_search), null,
+            Modifier.size((BROWSER_SEARCH_ICON_SIZE * grid.scale).dp), contentScale = ContentScale.Fit)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BrowserPane(
@@ -144,13 +158,11 @@ internal fun BrowserPane(
         onSearchVisibilityChanged(searching)
         onDispose { onSearchVisibilityChanged(false) }
     }
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-        grid, 55f, 20f, 172f, 172f, onBack)
+    PlayerBackButton(grid, onBack)
     if (showHeading) BrowserHeading(grid, heading, icon, subtitle)
-    if (showSearch) Box(grid.touchTarget(902f, 103f, 87f).semantics { contentDescription = "Search $searchName" }
-        .clickable(role = Role.Button) { draft = query; searching = true }, contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.track_search), null,
-            Modifier.size((87f * grid.scale).dp), contentScale = ContentScale.Fit)
+    if (showSearch) BrowserSearchButton(grid, "Search $searchName") {
+        draft = query
+        searching = true
     }
 
     val latestRows by rememberUpdatedState(rows)

@@ -30,8 +30,7 @@ internal fun QueuePane(grid: PlayerGrid, queue: TrackQueue, tracks: List<TrackMe
     scroll: LazyListState, inactivity: BrowsingReturnInactivity, interactive: Boolean,
     onBack: () -> Unit, onSelect: (String) -> Unit, onOptions: (QueueOccurrence) -> Unit,
     onReorder: (List<String>, String, Int) -> Unit) {
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-        grid, 55f, 20f, 172f, 172f, onBack)
+    PlayerBackButton(grid, onBack)
     BrowserHeading(grid, "QUEUE", R.drawable.player_queue_button, centerUnderVolume = true)
     val density = LocalDensity.current
     val rowPx = with(density) { ((126f * grid.scale).dp.roundToPx() + (14f * grid.scale).dp.roundToPx()).toFloat() }

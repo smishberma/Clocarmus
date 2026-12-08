@@ -69,6 +69,7 @@ import java.util.Locale
 
 private const val VOLUME_SLIDER_TOP = 61f
 private const val VOLUME_SLIDER_HEIGHT = 83f
+internal const val VOLUME_SLIDER_CENTER_Y = VOLUME_SLIDER_TOP + VOLUME_SLIDER_HEIGHT / 2
 private const val PLAYER_LEFT_COLUMN_X = 139f
 private const val PLAYER_RIGHT_COLUMN_X = 1000f - PLAYER_LEFT_COLUMN_X
 private const val PLAYER_REPEAT_SHUFFLE_Y = 554f
@@ -697,7 +698,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     collectionsOpen -> R.drawable.collections_playlist_button_toggle_on
                                     selectedTrackId?.let(playlistLibrary::hasMembership) == true -> R.drawable.collections_track_present_in_playlists
                                     else -> R.drawable.collections_playlist_button_untoggled
-                                }, grid, PLAYER_RIGHT_COLUMN_X, VOLUME_SLIDER_TOP + VOLUME_SLIDER_HEIGHT / 2,
+                                }, grid, PLAYER_RIGHT_COLUMN_X, VOLUME_SLIDER_CENTER_Y,
                                     if (collectionsOpen) 131.25f else 109.2f,
                                     state = if (collectionsOpen) "Expanded" else "Collapsed", opacity = controlOpacity,
                                     enabled = selectedTrack != null) {
@@ -829,8 +830,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     Toast.makeText(context, "Removed from queue", Toast.LENGTH_SHORT).show()
                                 }
                             })
-                        if (overlay?.collections == true) MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-                            grid, 55f, 20f, 172f, 172f, closeOptions)
+                        if (overlay?.collections == true) PlayerBackButton(grid, closeOptions)
                         if (overlay?.collections == true) {
                             TrackCollectionsPopup(grid, playlistLibrary, overlay.trackId,
                                 onToggle = { id ->
@@ -968,7 +968,7 @@ private fun PlayPauseButton(grid: PlayerGrid, playing: Boolean, onClick: () -> U
 @Composable
 private fun MenuButton(grid: PlayerGrid, opacity: Float, onClick: () -> Unit) {
     val buttonWidth = PLAYER_NAVIGATION_BUTTON_SIZE
-    // Use the Back pill's visible height as the baseline for the touch target.
+    // Keep the original Menu touch target height.
     val buttonHeight = buttonWidth * 5.576f / 12.7f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()

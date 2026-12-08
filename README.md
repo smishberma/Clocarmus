@@ -47,9 +47,9 @@ The clock stays visible while you browse. Your library and settings are stored l
 4. Allow music access when asked, then choose the folders containing your songs.
 5. Let the library scan, select a song, and tap **Play**.
 
-Swipe left in **Menu**, or tap its second dot, to open **Years**. Years are listed newest first, followed by **Unknown year**; selecting one opens its tracks. Search works within the selected year.
+Open **Years** on the first Menu page. Years are listed newest first, followed by **Unknown year**. Selecting a year opens its tracks, and search works within that year. Swipe left or tap the second dot to reach **Folders** and **Filter**.
 
-To add or remove folders later, open **Menu → Settings → Manage folders**. Use **Manual rescan** to refresh your library after changing its files.
+Tap the **Settings** gear beside the Menu volume slider from either page. To add or remove folders, open **Manage folders**. Use **Manual rescan** to refresh your library after changing its files.
 
 Open **Menu → Settings → About** to read the privacy policy and open source license notices. Both documents are bundled with the APK and available offline.
 

@@ -16,6 +16,20 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Menu Screen Redesign and App-Wide Back Icon
+
+Agreed 2026-12-08 · Implemented. Use the [Menu redesign](design/screens/menu-screen/redesign/menu-screen-redesign.png) for the Menu header icons, category row spacing and page indicator position.
+
+- Use the [shared Back arrow](design/assets/shared/back-button-new.svg) in the same header position on every screen and popup that shows a Back button. Center the arrow at x=143 on the reference grid, aligned vertically with the volume slider. Preserve its accessible name, touch target size, tap destination and long-press return to the main player.
+- Move Settings from below the categories to the right of the volume slider on both Menu pages. Use one gear icon with the accessible name “Settings” and no visible label. Tapping it opens the existing Settings screen. Use the [new Settings icon](design/assets/menu-page/settings-button-new.svg).
+- Center the browser Search controls, the Search icon in Track Options, and the app drawer’s Search apps button at the same reference-grid position as the Menu Settings gear in their respective panes. Set Search artwork width and height to 66% of their original size and retain the existing touch targets. Reserve room above the app tiles for Search apps while keeping three rows per drawer page.
+- Show both new icons in white at rest and the shared control orange while pressed. Restore white on release or cancellation.
+- Increase the vertical spacing between category rows. Preserve the existing icons, labels and order. Page one has All tracks, Artists and Albums across the top, with Playlists, Genres and Years below. Page two has Folders and Filter across the top.
+- Center the two page dots in the former Settings position below the categories. Preserve swipe navigation, tappable dots and the selected-page indication.
+- Reuse the volume slider at its existing bounds and retain the shared transport controls, clock pane and proportional landscape layout.
+
+Validated on `headunit_a6` (API 23). Both Menu pages were captured, and checks covered swipes in both directions, tappable dots with a selected-page accessibility state, Settings entry and page restoration, orange press feedback, cancellation, and long-press Back navigation before release. Captures and navigation test results are under `build/visual-comparison/menu-header-redesign/`. Physical head-unit validation remains pending.
+
 ### Clip Volume and Seek Fills to the Rounded Track
 
 Agreed 2026-12-07 · Implemented. This visual fix applies wherever the shared volume and seek sliders appear.
@@ -173,13 +187,13 @@ The splash composition and process-scoped startup gate are implemented. Follow `
 
 ### Menu paging and Years browser — implemented
 
-Agreed on 2026-11-29. References: `design/screens/menu-screen/menu-screen-redesign.png` and `design/screens/menu-screen/menu-screen-redesign-years.png`. Use `design/assets/menu-page/years-icon.svg` for the Years calendar icon.
+Agreed on 2026-11-29. The [Menu redesign](#menu-screen-redesign-and-app-wide-back-icon) above defines the current positions. Use `design/assets/menu-page/years-icon.svg` for the Years calendar icon.
 
 #### Paged menu
 
-- Page one contains All Tracks, Artists, Albums, Playlists, Genres, and Years. Years occupies the bottom-right slot and Folders occupies the top-left slot on page two, following the 2026-12-03 swap. The category panel on both pages sits 30 reference-grid pixels above its original position, with paging dots, Settings and shared controls in their established positions.
+- Page one contains All Tracks, Artists, Albums, Playlists, Genres, and Years. Years occupies the bottom-right slot and Folders occupies the top-left slot on page two, following the 2026-12-03 swap.
 - Add two paging dots beneath the icon area. Support horizontal swipes and tapping either dot, highlight the active page, and stop at the first/last page without wrapping.
-- Only the icon-page area moves. Settings remains fixed beneath the dots and accessible on both pages. Reuse shared Back, volume, clock, transport, transitions, fixed split, and RHD placement; do not duplicate or reposition shared controls based on page selection.
+- Only the icon-page area moves. Settings stays fixed beside the volume slider and is accessible on both pages. Reuse shared Back, volume, clock, transport, transitions, fixed split, and RHD placement.
 - Opening Menu anew from the main player starts on page one. Returning from a menu destination restores its originating page. Paging does not start playback or arm browsing return.
 
 #### Years and year tracks

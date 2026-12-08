@@ -59,13 +59,14 @@ The complete Inter notice and license are also bundled in the APK's Settings →
 
 ## Menu assets
 
-The original sixteen normal/pressed SVGs in [assets/menu-page/](assets/menu-page/) are imported as `menu_*.xml`. Back and Settings retain their supplied outlined lettering and square source canvases, with touch targets on the visible pills. Category icons retain their source proportions; category labels use bundled Inter Bold. No SVG source is modified.
+Category SVGs in [assets/menu-page/](assets/menu-page/) are imported as `menu_*.xml`. Category icons retain their source proportions and category labels use bundled Inter Bold. The [Back arrow](assets/shared/back-button-new.svg) and [Menu Settings gear](assets/menu-page/settings-button-new.svg) use their supplied white vectors with the shared orange tint while pressed. Back retains its previous touch bounds. The Settings gear is centered alongside the volume slider.
 
 ```sh
 python3 scripts/import-player-assets.py --group menu-page
+python3 scripts/import-player-assets.py --group shared --asset back-button-new
 ```
 
-The importer searches the reorganized asset folders recursively and supports selecting a single folder with `--group`. Stroke-scaling warnings are printed; unsupported features remain errors. The six category buttons, Back, and Settings switch to the supplied pressed SVG for the duration of a press, with the default ripple suppressed. Releasing or canceling a press restores the normal SVG. Category labels retain their normal color. Shared transport controls use the supplied `play-pressed.svg`, `pause-pressed.svg`, `skip-back-pressed.svg`, and `skip-next-pressed.svg` while held on the player, menu, and All Tracks screens. Their supplied colors and proportions are preserved, with no tint or ripple added. Releasing or canceling a press restores the appropriate normal asset.
+The importer searches the reorganized asset folders recursively and supports selecting a single folder with `--group`. Stroke-scaling warnings are printed; unsupported features remain errors. Categories with supplied pressed SVGs switch artwork for the duration of the press. Category labels retain their normal color. Releasing or canceling a press restores the normal artwork.
 
 ## Updated artwork placeholder
 
@@ -125,7 +126,7 @@ References `030`–`031` use the supplied `assets/long-press/info-icon.svg`, imp
 
 ## App drawer redesign
 
-References 03–05 under `screens/app-drawer/` use dedicated drawer layouts and the supplied `assets/app-drawer/search-apps.svg`, `refresh-apps.svg`, and `pin.svg`, imported as `drawer_search_apps.xml`, `drawer_refresh_apps.xml`, and `drawer_pin.xml`. Settings and Back retain their drawer SVG variants. App icons come from Android package discovery, rather than placeholder artwork. The options panel and search controls use drawer-specific geometry with bundled Inter. The app-options Close button uses the shared collections button and its supplied `track-collections/button-unpressed.svg` and `button-pressed.svg` resources, including pressed feedback.
+References 03–05 under `screens/app-drawer/` use dedicated drawer layouts and the supplied `assets/app-drawer/search-apps.svg`, `refresh-apps.svg`, and `pin.svg`, imported as `drawer_search_apps.xml`, `drawer_refresh_apps.xml`, and `drawer_pin.xml`. Android Settings uses its drawer SVG variant. The drawer's Close app drawer control uses the shared Back arrow. App icons come from Android package discovery. The options panel and search controls use drawer-specific geometry with bundled Inter. The app-options Close button uses the shared collections button and its supplied `track-collections/button-unpressed.svg` and `button-pressed.svg` resources, including pressed feedback.
 
 Regenerate with `python3 scripts/import-player-assets.py --group app-drawer`. Enable Launcher mode in the emulator first, then capture with `python3 scripts/compare-main-player.py --screen app-drawer --install`. The comparison uses real installed apps; app icons/names naturally differ from the wireframe.
 

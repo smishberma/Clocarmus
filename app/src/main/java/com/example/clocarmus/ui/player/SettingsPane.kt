@@ -110,7 +110,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
         }
     }
     BackHandler(onBack = back)
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed, grid, 55f, 20f, 172f, 172f, back)
+    PlayerBackButton(grid, back)
     Row(grid.place(60f, 183f, 880f, 58f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.settings_settings_icon), null, Modifier.size((50f * grid.scale).dp))
         Spacer(Modifier.width((48f * grid.scale).dp))

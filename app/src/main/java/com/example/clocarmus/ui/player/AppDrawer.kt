@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -63,6 +64,9 @@ import java.text.Collator
 internal data class DrawerApp(val component: ComponentName, val label: String, val icon: ImageBitmap)
 internal fun drawerPageCount(size: Int) = maxOf(1, (size + 8) / 9)
 internal fun clampDrawerPage(page: Int, size: Int) = page.coerceIn(0, drawerPageCount(size) - 1)
+
+private const val DRAWER_ROW_PITCH = 270f
+private const val DRAWER_SEARCH_TARGET_SIZE = 78f
 
 @Suppress("DEPRECATION")
 private fun loadDrawerApps(context: Context): List<DrawerApp> {
@@ -186,10 +190,10 @@ internal fun AppDrawer(catalog: DrawerCatalog?, onPopupChanged: (Boolean) -> Uni
         val keyboardHeight = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp().value }
         val availableHeight = 1236f - keyboardHeight / grid.scale
         if (!popup) {
-            VerticalPager(pager, grid.place(70f, 54f, 860f, 900f)) { page ->
+            VerticalPager(pager, grid.place(70f, 150f, 860f, 832f)) { page ->
                 Box(Modifier.fillMaxSize()) {
                     if (page == 0 && rows > 0) {
-                        Box(Modifier.fillMaxWidth().height(((rows * 310f + 2f) * grid.scale).dp)
+                        Box(Modifier.fillMaxWidth().height(((rows * DRAWER_ROW_PITCH + 41f) * grid.scale).dp)
                             .clip(RoundedCornerShape((56f * grid.scale).dp)).background(Color(0xff4b4b4b)))
                         Row(Modifier.fillMaxWidth().height((62f * grid.scale).dp), horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically) {
@@ -204,7 +208,7 @@ internal fun AppDrawer(catalog: DrawerCatalog?, onPopupChanged: (Boolean) -> Uni
                     val range = drawerRegularRange(page, rows, apps?.size ?: 0)
                     apps?.slice(range)?.forEachIndexed { index, app ->
                         DrawerTile(grid, app, index % 3, index / 3 + if (page == 0) rows else 0,
-                            if (rows > 0 && page == 0) 40f else 10f,
+                            if (rows > 0 && page == 0) 42f else 10f,
                             { launch(Intent.makeMainActivity(app.component)) }) { options = app }
                     }
                 }
@@ -222,7 +226,9 @@ internal fun AppDrawer(catalog: DrawerCatalog?, onPopupChanged: (Boolean) -> Uni
                     }
                 }
             }
-            DrawerAsset(grid, R.drawable.drawer_search_apps, "Search apps", 118f, 988f, 78f, 78f) { search = true }
+            DrawerAsset(grid, R.drawable.drawer_search_apps, "Search apps",
+                HEADER_ACTION_CENTER_X - DRAWER_SEARCH_TARGET_SIZE / 2, VOLUME_SLIDER_CENTER_Y - DRAWER_SEARCH_TARGET_SIZE / 2,
+                DRAWER_SEARCH_TARGET_SIZE, DRAWER_SEARCH_TARGET_SIZE, artworkScale = SEARCH_ICON_SCALE) { search = true }
             DrawerAsset(grid, R.drawable.drawer_android_settings_button, "Android Settings", 368f, 991f, 264f, 76f, pressedIcon = R.drawable.drawer_android_settings_button_pressed) { launch(Intent(Settings.ACTION_SETTINGS)) }
             DrawerAsset(grid, R.drawable.drawer_refresh_apps, if (catalog?.refreshing == true) "Refreshing apps" else "Refresh apps",
                 804f, 988f, 78f, 78f, catalog?.refreshing != true) { catalog?.refresh() }
@@ -279,7 +285,7 @@ internal fun AppDrawer(catalog: DrawerCatalog?, onPopupChanged: (Boolean) -> Uni
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun DrawerTile(grid: PlayerGrid, app: DrawerApp, column: Int, row: Int, top: Float, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Column(Modifier.offset(((column * 298f + 1f) * grid.scale).dp, ((row * 310f + top) * grid.scale).dp)
+    Column(Modifier.offset(((column * 298f + 1f) * grid.scale).dp, ((row * DRAWER_ROW_PITCH + top) * grid.scale).dp)
         .size((266f * grid.scale).dp, (245f * grid.scale).dp)
         .combinedClickable(role = Role.Button, onClickLabel = "Open ${app.label}", onLongClickLabel = "Options for ${app.label}",
             onClick = onClick, onLongClick = onLongClick), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -290,11 +296,19 @@ private fun DrawerTile(grid: PlayerGrid, app: DrawerApp, column: Int, row: Int, 
 }
 
 @Composable
-private fun DrawerAsset(grid: PlayerGrid, icon: Int, label: String, x: Float, y: Float, width: Float, height: Float, enabled: Boolean = true, pressedIcon: Int = icon, action: () -> Unit) {
+private fun DrawerAsset(
+    grid: PlayerGrid, icon: Int, label: String, x: Float, y: Float, width: Float, height: Float,
+    enabled: Boolean = true, pressedIcon: Int = icon, artworkScale: Float = 1f, action: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    Image(painterResource(if (pressed) pressedIcon else icon), label, grid.place(x, y, width, height).alpha(if (enabled) 1f else .4f)
-        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action))
+    Box(grid.place(x, y, width, height)
+        .semantics { contentDescription = label }
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action),
+        contentAlignment = Alignment.Center) {
+        Image(painterResource(if (pressed) pressedIcon else icon), null,
+            Modifier.fillMaxSize(artworkScale).alpha(if (enabled) 1f else .4f))
+    }
 }
 
 @Composable
@@ -309,7 +323,7 @@ private fun DrawerPill(grid: PlayerGrid, label: String, x: Float, y: Float, widt
         if (icon != null) {
             Spacer(Modifier.width((30f * grid.scale).dp))
             Image(painterResource(icon), null, Modifier.size((30f * grid.scale).dp),
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (pressed) Color.Black else Color.White))
+                colorFilter = ColorFilter.tint(if (pressed) Color.Black else Color.White))
             Spacer(Modifier.width((18f * grid.scale).dp))
         }
         PlayerLabel(label, Modifier.height((60f * grid.scale).dp), 34f * grid.scale, bold = true, color = if (pressed) Color.Black else Color.White)
@@ -323,12 +337,12 @@ internal fun DrawerButton(grid: PlayerGrid, open: Boolean, opacity: Float, onCli
     Box(grid.touchTarget(500f, 1158f, 86f).then(Modifier.semantics { contentDescription = if (open) "Close app drawer" else "App drawer" })
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         val drawable = when {
-            open && pressed -> R.drawable.drawer_app_drawer_back_button_pressed
-            open -> R.drawable.drawer_app_drawer_back_button
+            open -> R.drawable.player_back_button_new
             pressed -> R.drawable.drawer_app_drawer_button_pressed
             else -> R.drawable.drawer_app_drawer_button
         }
         Image(painterResource(drawable), null,
-            Modifier.size(((if (open) 54f else 45f) * grid.scale).dp).alpha(opacity))
+            Modifier.size(((if (open) 54f else 45f) * grid.scale).dp).alpha(opacity),
+            colorFilter = if (open && pressed) ColorFilter.tint(PlaybackControlPressedColor) else null)
     }
 }

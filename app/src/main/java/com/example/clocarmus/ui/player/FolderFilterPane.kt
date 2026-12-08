@@ -63,8 +63,7 @@ internal fun FolderFilterPane(
         }
     }
 
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-        grid, 55f, 20f, 172f, 172f, onBack)
+    PlayerBackButton(grid, onBack)
     AssetButton("Deselect all", R.drawable.folder_filter_deselect_all_icon, grid, 846f, 104f, 64f,
         enabled = hasSource && !saving) { onChange(filter.checkBranch(emptyList(), false)) }
 

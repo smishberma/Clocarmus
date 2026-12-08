@@ -27,9 +27,10 @@ internal val LocalTrackOptions = staticCompositionLocalOf { TrackOptionsEntry({}
 internal fun TrackOptionsPopup(grid: PlayerGrid, track: TrackMenuEntry?, onClose: () -> Unit,
     onCollections: () -> Unit, onInfo: () -> Unit, onSchedule: (Boolean) -> Unit,
     fromQueue: Boolean = false, currentOccurrence: Boolean = false, onAdd: () -> Unit = {}, onRemove: () -> Unit = {}) {
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-        grid, 55f, 20f, 172f, 172f, onClose)
-    Image(painterResource(R.drawable.track_search), null, grid.place(858.5f, 59.5f, 87f, 87f))
+    PlayerBackButton(grid, onClose)
+    val searchSize = BROWSER_SEARCH_ICON_SIZE
+    Image(painterResource(R.drawable.track_search), null,
+        grid.place(HEADER_ACTION_CENTER_X - searchSize / 2, VOLUME_SLIDER_CENTER_Y - searchSize / 2, searchSize, searchSize))
     CollectionsButton("Close", grid, 293f, onClick = onClose)
     Box(grid.place(69f, 304f, 862f, 554f).clip(RoundedCornerShape((56f * grid.scale).dp))
         .background(Color(0xff333333)).pointerInput(Unit) { detectTapGestures {} })

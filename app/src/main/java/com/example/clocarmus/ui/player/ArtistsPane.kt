@@ -176,17 +176,13 @@ internal fun ArtistDetailPane(grid: PlayerGrid, name: String, onBack: () -> Unit
                              onPlayAll: () -> Unit, onTracks: () -> Unit, onAlbums: () -> Unit,
                              album: Boolean = false, onSearch: (() -> Unit)? = null,
                              albumArtist: String? = null, genre: Boolean = false, onArtists: (() -> Unit)? = null) {
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-        grid, 55f, 20f, 172f, 172f, onBack)
+    PlayerBackButton(grid, onBack)
     if (genre) GenreHeading(grid, "GENRES", name) else BrowserHeading(grid, if (album) "ALBUMS" else "ARTISTS",
         if (album) R.drawable.menu_albums else R.drawable.menu_artists,
         if (albumArtist != null) "${name.uppercase(Locale.ROOT)} by ${albumArtist.uppercase(Locale.ROOT)}"
         else name.uppercase(Locale.ROOT))
     onSearch?.let { search ->
-        Box(grid.touchTarget(902f, 103f, 87f).semantics { contentDescription = if (genre) "Search genre tracks" else "Search album tracks" }
-            .clickable(role = Role.Button, onClick = search), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.track_search), null, Modifier.size((87f * grid.scale).dp))
-        }
+        BrowserSearchButton(grid, if (genre) "Search genre tracks" else "Search album tracks", search)
     }
     val playAllInteraction = remember { MutableInteractionSource() }
     val playAllPressed by playAllInteraction.collectIsPressedAsState()
