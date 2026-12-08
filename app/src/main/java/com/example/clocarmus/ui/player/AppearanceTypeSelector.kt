@@ -86,8 +86,7 @@ internal fun AppearanceDropdownOverlay(dropdown: AppearanceDropdown) {
             IntOffset(anchor.x - with(density) { (110f * s).dp.roundToPx() },
                 anchor.y - with(density) { (400f * s).dp.roundToPx() })
         }) {
-            MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-                PlayerGrid(1000f * s, 1236f * s), 55f, 20f, 172f, 172f, dropdown.onDismiss)
+            PlayerBackButton(PlayerGrid(1000f * s, 1236f * s), dropdown.onDismiss)
         }
         val height = 620f + (dropdown.options.size - 3) * 97f
         Column(Modifier.offset { anchor }.size((780f * s).dp, (height * s).dp).clip(shape)

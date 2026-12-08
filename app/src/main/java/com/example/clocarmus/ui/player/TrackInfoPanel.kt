@@ -25,8 +25,7 @@ import com.example.clocarmus.ui.theme.InterFontFamily
 internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, scroll: ScrollState, onClose: () -> Unit, filename: String? = null,
     filePath: String? = null, fileSizeBytes: Long? = null) {
     val content = trackInfoContent(track, filename, filePath, fileSizeBytes)
-    MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed,
-        grid, 55f, 20f, 172f, 172f, onClose)
+    PlayerBackButton(grid, onClose)
     CollectionsButton("Close", grid, 293f, onClick = onClose)
     Box(grid.place(69f, 304f, 862f, 754f).clip(RoundedCornerShape((80f * grid.scale).dp))
         .background(Color(0xff333333)))

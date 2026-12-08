@@ -38,9 +38,9 @@ resources, artwork and transport action resources are separate and unchanged.
 
 The main player uses the supplied SVGs in [assets/main-player/](assets/main-player/) and [assets/shared/](assets/shared/), converted into Android vector resources under `app/src/main/res/drawable/player_*.xml`. Original SVGs remain unchanged. Icons use `ContentScale.Fit` and square display boxes; artwork uses the square `no-album-art.svg` placeholder. All placement and icon dimensions share one uniform scale within each screen half. Text uses Inter directly, with no geometric scaling.
 
-Menu normal/pressed, play/pause, shuffle on/off, and repeat off/one/all each use their provided asset. Menu and repeat-one SVG text is outlined during import so the vectors retain its original lettering. The volume slider background is derived from `volume-slider.svg`; its changing fill and seek-bar track/thumb are rendered by Compose. The volume icon is imported separately. No additional main-screen assets are required.
+The main-player Menu uses the supplied six-dot `menu-button-new.svg`, with the shared orange tint when pressed. Play/pause, shuffle on/off, and repeat off/one/all use their supplied glyphs. Repeat One SVG text is outlined during import. Compose draws both slider tracks and fills as rounded pills, with the supplied speaker glyph above the volume bar. The idle crossed-out bell comes from `notifications-off.svg`. Regenerate either asset with `python3 scripts/import-player-assets.py --group main-player --asset menu-button-new` or `python3 scripts/import-player-assets.py --group main-player --asset notifications-off`.
 
-Inactive Shuffle and Repeat use the supplied fully opaque white glyphs with cancellation slashes. Their inactive state is distinguished by shape, so the shared inactivity fade applies the same opacity to active and inactive icons. The main-player Menu is drawn at 95% of its previous size, centered at the same position; its rounded touch bounds follow the resized visible pill.
+Inactive Shuffle and Repeat use the supplied fully opaque white glyphs with cancellation slashes. Their inactive state is distinguished by shape, so the shared inactivity fade applies the same opacity to active and inactive icons.
 
 ## Regenerating Android vectors
 
@@ -59,13 +59,14 @@ The complete Inter notice and license are also bundled in the APK's Settings →
 
 ## Menu assets
 
-The original sixteen normal/pressed SVGs in [assets/menu-page/](assets/menu-page/) are imported as `menu_*.xml`. Back and Settings retain their supplied outlined lettering and square source canvases, with touch targets on the visible pills. Category icons retain their source proportions; category labels use bundled Inter Bold. No SVG source is modified.
+Category SVGs in [assets/menu-page/](assets/menu-page/) are imported as `menu_*.xml`. Category icons retain their source proportions and category labels use bundled Inter Bold. The [Back arrow](assets/shared/back-button-new.svg) and [Menu Settings gear](assets/menu-page/settings-button-new.svg) use their supplied white vectors with the shared orange tint while pressed. Back retains its previous touch bounds. The Settings gear is centered alongside the volume slider.
 
 ```sh
 python3 scripts/import-player-assets.py --group menu-page
+python3 scripts/import-player-assets.py --group shared --asset back-button-new
 ```
 
-The importer searches the reorganized asset folders recursively and supports selecting a single folder with `--group`. Stroke-scaling warnings are printed; unsupported features remain errors. The six category buttons, Back, and Settings switch to the supplied pressed SVG for the duration of a press, with the default ripple suppressed. Releasing or canceling a press restores the normal SVG. Category labels retain their normal color. Shared transport controls use the supplied `play-pressed.svg`, `pause-pressed.svg`, `skip-back-pressed.svg`, and `skip-next-pressed.svg` while held on the player, menu, and All Tracks screens. Their supplied colors and proportions are preserved, with no tint or ripple added. Releasing or canceling a press restores the appropriate normal asset.
+The importer searches the reorganized asset folders recursively and supports selecting a single folder with `--group`. Stroke-scaling warnings are printed; unsupported features remain errors. Categories with supplied pressed SVGs switch artwork for the duration of the press. Category labels retain their normal color. Releasing or canceling a press restores the normal artwork.
 
 ## Updated artwork placeholder
 
@@ -79,9 +80,9 @@ The checked-in vector requires no runtime SVG library or conversion tools during
 
 ## Button canvases and touch bounds
 
-Transparent SVG space is part of the image's layout bounds. It does not automatically exclude touches. The main-player Menu SVG has a 48×48 page, while the visible pill (including its stroke) occupies approximately x=0..48, y=12.979..34.0575. Its touch target now follows that pill's outer bounds and rounded corners, while the original square canvas and visual placement are preserved. Compose's automatic minimum touch-target expansion is disabled only for this button so it cannot extend beyond the border.
+Transparent SVG space is part of the image's layout bounds. The six-dot Menu glyph keeps its source proportions at 54.72% of the Back pill's visible height and is centered in a single touch target spanning all six dots.
 
-For future button assets in Inkscape, resize the page to the drawing or selected button, including the outer stroke, and export the page. Avoid invisible spacer objects. Use matching page/viewBox dimensions and matching outer button bounds for normal and pressed variants. Leave intended padding inside the button border; keep surrounding layout spacing in the app. Cropped canvases simplify sizing, but the app must still define the intended hit shape: an image's transparent pixels do not define its touch target. If this Menu asset's canvas changes, update its documented bounds in `MenuButton` accordingly.
+For future button assets in Inkscape, resize the page to the drawing or selected button, including the outer stroke, and export the page. Avoid invisible spacer objects. Use matching page/viewBox dimensions and matching outer button bounds for normal and pressed variants. Leave intended padding inside the button border and keep surrounding layout spacing in the app. Define the touch target in the app using the intended hit shape.
 
 ## Track menu assets
 
@@ -97,9 +98,9 @@ Track rows show title and artist/album on two lines. The selected row uses a sol
 
 ## Shared playback pressed assets
 
-The four pressed playback SVGs in `assets/shared/` are imported as `player_play_pressed.xml`, `player_pause_pressed.xml`, `player_skip_back_pressed.xml`, and `player_skip_next_pressed.xml`. Play/Pause chooses the pressed asset for its current playback state; actions still occur on release. Both normal and pressed images use the same proportional display size and existing touch target.
+Previous and Next use the pressed vectors imported from `skip-back-pressed.svg` and `skip-next-pressed.svg`. Play/Pause uses a black glyph over a Compose circle that switches from white to the shared orange while held. Playback actions occur on release.
 
-To regenerate these individually, run `python3 scripts/import-player-assets.py --group shared --asset play-pressed` (and repeat for `pause-pressed`, `skip-back-pressed`, and `skip-next-pressed`).
+To regenerate the Previous and Next vectors, run `python3 scripts/import-player-assets.py --group shared --asset skip-back-pressed` and repeat with `skip-next-pressed`.
 
 ## Artist options pressed assets
 
@@ -125,7 +126,7 @@ References `030`–`031` use the supplied `assets/long-press/info-icon.svg`, imp
 
 ## App drawer redesign
 
-References 03–05 under `screens/app-drawer/` use dedicated drawer layouts and the supplied `assets/app-drawer/search-apps.svg`, `refresh-apps.svg`, and `pin.svg`, imported as `drawer_search_apps.xml`, `drawer_refresh_apps.xml`, and `drawer_pin.xml`. Settings and Back retain their drawer SVG variants. App icons come from Android package discovery, rather than placeholder artwork. The options panel and search controls use drawer-specific geometry with bundled Inter. The app-options Close button uses the shared collections button and its supplied `track-collections/button-unpressed.svg` and `button-pressed.svg` resources, including pressed feedback.
+References 03–05 under `screens/app-drawer/` use dedicated drawer layouts and the supplied `assets/app-drawer/search-apps.svg`, `refresh-apps.svg`, and `pin.svg`, imported as `drawer_search_apps.xml`, `drawer_refresh_apps.xml`, and `drawer_pin.xml`. Android Settings uses its drawer SVG variant. The drawer's Close app drawer control uses the shared Back arrow. App icons come from Android package discovery. The options panel and search controls use drawer-specific geometry with bundled Inter. The app-options Close button uses the shared collections button and its supplied `track-collections/button-unpressed.svg` and `button-pressed.svg` resources, including pressed feedback.
 
 Regenerate with `python3 scripts/import-player-assets.py --group app-drawer`. Enable Launcher mode in the emulator first, then capture with `python3 scripts/compare-main-player.py --screen app-drawer --install`. The comparison uses real installed apps; app icons/names naturally differ from the wireframe.
 

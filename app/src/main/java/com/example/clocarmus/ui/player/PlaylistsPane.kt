@@ -84,7 +84,7 @@ internal fun PlaylistsPane(
         shownTracks.map { BrowserRow(it.id, it.title, "${it.artist} - ${it.album}") }
     }
     if (playlistId == null) {
-        MenuAssetButton("Back", R.drawable.menu_back_button, R.drawable.menu_back_button_pressed, grid, 55f, 20f, 172f, 172f, onBack)
+        PlayerBackButton(grid, onBack)
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
         Box(grid.touchTarget(842f, 103f, 88f).semantics { contentDescription = "Create playlist" }

@@ -8,8 +8,12 @@ The shared `PlayerPaneCrossfade` covers Menu and its library browsers (including
 their child pages), playlist membership, track panels, Settings pages and
 Appearance palettes, and the Launcher-mode app drawer. Back, Close, automatic
 player returns, and long-press Back use the same transition as forward navigation.
-The volume slider and transport controls remain steady. The clock remains steady
-except when switching to or from the app drawer on its half of the display.
+The volume slider and transport controls remain steady. Hardware volume changes
+animate the slider fill without recomposing the open browser. The slider listens
+for media volume, mute and output changes while the player activity is visible.
+When the activity becomes visible again, it reads the current media volume once
+and shows that level immediately. The clock remains
+steady except when switching to or from the app drawer on its half of the display.
 
 Navigation snapshots retain the outgoing destination until its fade finishes.
 Outgoing views have their touch input and accessibility semantics suppressed and
@@ -52,8 +56,12 @@ sample tracks and a fixed clock. After checking animations, stop that activity a
 launch without preview extras to restore the user's normal library view.
 
 Menu category pages use the shared Compose horizontal pager within the category
-area. Settings, paging dots and persistent controls remain stationary; horizontal
+area. The Settings gear beside the volume slider, tappable dots centered below
+the categories, and persistent controls stay fixed during swipes. Horizontal
 swipes stop at each end. Library destinations, including Years and each year's
 tracks, retain the shared crossfade. The menu page survives browser Back navigation
 and resets when Menu is opened anew from the player. Year browser state keys include
 the selected year, keeping searches and scroll positions independent.
+
+Browser Search and the drawer’s Search apps control share the Menu Settings
+gear’s center within their respective panes.

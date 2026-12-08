@@ -79,8 +79,9 @@ its position and filter settings. Replacing the main grant or resetting the libr
 clears the additive `folderFilter` key in onboarding preferences. Older preferences
 default to disabled with the entire root checked. Branch choices are keyed by chains
 of opaque folder IDs, so newly found descendants inherit the nearest saved choice.
-Draft edits stay in the Filter screen's saved UI state and commit on Back. The shared
-transport shortcut opens Filter above the current pane, so Back restores that pane.
+Draft edits stay in the Filter screen's saved UI state and commit on Back. Filter
+opens from Menu page two or from the main player's active Filter indicator. Back
+returns to the entry screen.
 
 Enabled filtering projects the main source through those branch choices. The Folders
 browser retains ancestor paths to included directories. The editor uses the directory

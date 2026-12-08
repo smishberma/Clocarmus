@@ -10,10 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -21,6 +21,26 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
+import kotlin.math.acos
+
+@Composable
+internal fun MediaVolumeSlider(
+    state: MediaVolumeSliderState,
+    modifier: Modifier,
+    scale: Float,
+    pointers: SliderPointers,
+    onInteraction: () -> Unit
+) {
+    // Read animation frames here so they only recompose the volume control.
+    PlayerSlider(
+        value = state.value,
+        onValueChange = {
+            onInteraction()
+            state.setFromSlider(it)
+        },
+        modifier = modifier, label = "Media volume", scale = scale, volume = true, pointers = pointers
+    )
+}
 
 @Composable
 internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier,
@@ -33,12 +53,11 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
     val currentGestureKey by rememberUpdatedState(gestureKey)
     var dragValue by remember(gestureKey, enabled) { mutableStateOf<Float?>(null) }
     val displayedValue = dragValue ?: currentValue
-    val trackHeight = (if (volume) 61f else 36f) * scale
-    val thumbRadius = 33f * scale
+    val trackHeight = (if (volume) 61f else 49f) * scale
     val density = LocalDensity.current
     val trackPx = with(density) { trackHeight.dp.toPx() }
-    val thumbPx = with(density) { thumbRadius.dp.toPx() }
-    val targetPx = with(density) { maxOf(48f, if (volume) 0f else thumbRadius * 2).dp.toPx() }
+    // Preserve the seek grab area established by the former 66-pixel thumb.
+    val targetPx = with(density) { maxOf(48f, if (volume) 0f else 66f * scale).dp.toPx() }
     Box(modifier.defaultMinSize(minHeight = 48.dp).semantics {
         contentDescription = label
         progressBarRangeInfo = ProgressBarRangeInfo(displayedValue, 0f..1f)
@@ -69,7 +88,7 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
                         }
                         drag.move(change.position.x, change.position.y)?.let {
                             change.consume()
-                            if (!volume) dragValue = it
+                            dragValue = it
                             if (volume) update(it) else previewUpdate(it)
                         }
                     }
@@ -84,17 +103,28 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
             previewUpdate(null)
         }
     }, contentAlignment = Alignment.Center) {
-        if (volume) {
-            Image(painterResource(R.drawable.player_volume_track), null,
-                Modifier.fillMaxWidth().height(trackHeight.dp), contentScale = ContentScale.Fit)
-        }
         Canvas(Modifier.fillMaxSize()) {
-            val top = (size.height - trackPx) / 2
-            val radius = if (volume) CornerRadius(trackPx / 2) else CornerRadius(5f * scale * density.density, trackPx / 2)
-            val outline = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, top, size.width, top + trackPx, radius.x, radius.y)) }
-            if (!volume) drawPath(outline, Color(0xff494949))
-            clipPath(outline) { drawRect(Color.White, Offset(0f, top), Size(size.width * displayedValue, trackPx)) }
-            if (!volume) drawCircle(Color.White, thumbPx, Offset(size.width * displayedValue, size.height / 2))
+            val origin = Offset(0f, (size.height - trackPx) / 2)
+            val radius = trackPx / 2
+            val corners = CornerRadius(radius)
+            val trackSize = Size(size.width, trackPx)
+            drawRoundRect(Color.White.copy(alpha = 0.3f), origin, trackSize, corners)
+            val fillWidth = size.width * displayedValue
+            if (fillWidth >= trackPx) {
+                drawRoundRect(Color.White, origin, Size(fillWidth, trackPx), corners)
+            } else if (fillWidth > 0f) {
+                val leftCap = Rect(origin, Size(trackPx, trackPx))
+                val fillCap = leftCap.translate(fillWidth - trackPx, 0f)
+                // The caps meet halfway across the fill. Build their two visible arcs directly
+                // because Android 6 can crash when intersecting these paths with Path.op.
+                val angle = Math.toDegrees(acos(1.0 - fillWidth / trackPx)).toFloat()
+                val sliver = Path().apply {
+                    arcTo(fillCap, -angle, 2 * angle, forceMoveTo = true)
+                    arcTo(leftCap, 180f - angle, 2 * angle, forceMoveTo = false)
+                    close()
+                }
+                drawPath(sliver, Color.White)
+            }
         }
         if (volume) Image(painterResource(R.drawable.player_volume_slider_icon), null,
             Modifier.align(Alignment.CenterStart).padding(start = (15f * scale).dp).size(trackHeight.dp), contentScale = ContentScale.Fit)
