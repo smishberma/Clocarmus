@@ -950,7 +950,7 @@ private fun PlayerNotification(grid: PlayerGrid, filterEnabled: Boolean, opacity
     val iconSize = 54f
     if (filterEnabled) {
         AssetButton("Filter", R.drawable.folder_filter_filter_active_icon_main_player, grid,
-            x, y, (iconSize * 1.21f) / 0.8f, state = "On", opacity = opacity, onClick = onOpenFilter)
+            x, y, (iconSize * 1.2705f) / 0.8f, state = "On", opacity = opacity, onClick = onOpenFilter)
     } else {
         Image(painterResource(R.drawable.player_notifications_off), "Notifications off",
             grid.place(x - iconSize / 2, y - iconSize / 2, iconSize, iconSize).alpha(0.4f * opacity))
