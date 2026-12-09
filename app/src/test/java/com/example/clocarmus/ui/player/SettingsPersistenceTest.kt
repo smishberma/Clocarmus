@@ -51,6 +51,21 @@ class SettingsPersistenceTest {
         assertFalse(calls.contains("apply"))
     }
 
+    @Test fun hidePlayerYearDefaultsOffAndPersistsBothChoices() {
+        val prefs = preferences(true, mutableListOf(), mutableMapOf("statusBar" to true))
+        val existing = loadPlayerSettings(prefs)
+        assertFalse(PlayerSettings().hidePlayerYear)
+        assertFalse(existing.hidePlayerYear)
+        assertTrue(existing.statusBar)
+
+        val hidden = existing.copy(hidePlayerYear = true)
+        savePlayerSettings(prefs, hidden)
+        assertEquals(hidden, loadPlayerSettings(prefs))
+
+        savePlayerSettings(prefs, existing)
+        assertEquals(existing, loadPlayerSettings(prefs))
+    }
+
     @Test fun legacyClocksRemainDigitalAndRoundTripThroughAnalogSelection() {
         for (style in ClockStyle.entries) {
             val prefs = preferences(true, mutableListOf(),

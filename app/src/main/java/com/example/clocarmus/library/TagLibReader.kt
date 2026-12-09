@@ -42,7 +42,7 @@ internal object TagLibReader {
         val metadata = NativeAudioMetadata()
         val success = try {
             timings.measure(ScanStage.TAGLIB) {
-                val asset = context.contentResolver.openAssetFileDescriptor(document.uri, "r")
+                val asset = openAudioAsset(context, document.uri)
                 if (asset == null) {
                     timings.fallback(ScanFallback.OPEN_FAILED)
                     return@measure false

@@ -51,6 +51,8 @@ Open **Years** on the first Menu page. Years are listed newest first, followed b
 
 Tap the **Settings** gear beside the Menu volume slider from either page. To add or remove folders, open **Manage folders**. Use **Manual rescan** to refresh your library after changing its files.
 
+In **Settings → Display**, turn on **Hide 'Year' from main-player screen** to hide the year below the album name. The year is shown by default.
+
 Open **Menu → Settings → About** to read the privacy policy and open source license notices. Both documents are bundled with the APK and available offline.
 
 ## Build from source

@@ -33,6 +33,7 @@ public final class TagLibTestDocumentsProvider extends ContentProvider {
             case "opaque-m4a": asset = "native-aac.m4a"; break;
             case "opaque-opus": asset = "native-opus.opus"; break;
             case "opaque-aac": asset = "native-adts.aac"; break;
+            case "opaque-amr": asset = "native-fallback.amr"; break;
             default: throw new IllegalArgumentException(id);
         }
         File directory = new File(getContext().getCacheDir(), "taglib-provider");

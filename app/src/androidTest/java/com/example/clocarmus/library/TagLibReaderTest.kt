@@ -111,9 +111,12 @@ class TagLibReaderTest : InstrumentationTestCase() {
     }
 
     fun testUnsupportedAndRejectedFilesUsePlatformFallback() = runBlocking {
-        val amr = fixture("native-fallback.amr")
+        val tree = DocumentsContract.buildTreeDocumentUri(TagLibTestDocumentsProvider.AUTHORITY, TagLibTestDocumentsProvider.ROOT)
+        val documentId = "opaque-amr"
+        val amr = AudioDocument(DocumentsContract.buildDocumentUriUsingTree(tree, documentId),
+            documentLocation(tree, documentId), "native-fallback.amr", "audio/amr", -1, 0)
         val timings = ScanTimings()
-        val result = readAudio(context, document(amr), "amr", timings).first
+        val result = readAudio(context, amr, "amr", timings).first
         assertEquals(3, result.durationSeconds)
         assertEquals(1L, timings.platformReads.get())
         assertEquals(0L, timings.nativeReads.get())

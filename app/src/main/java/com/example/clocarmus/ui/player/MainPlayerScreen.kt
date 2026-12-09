@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.clocarmus.R
 import com.example.clocarmus.library.FolderFilter
 import com.example.clocarmus.library.folderFilterPaths
+import com.example.clocarmus.library.releaseYear
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -746,8 +747,12 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 }
                                 PlayerLabel(selectedTitle ?: if (fixture) "Superman" else "No track selected", grid.place(70f, 623f, 860f, 72f), 54f * grid.scale, bold = true, marquee = true)
                                 val playerArtist = selectedTrack?.artist?.ifBlank { "Unknown artist" }
-                                val playerYear = if (selectedTitle == null && fixture) "2002"
-                                    else com.example.clocarmus.library.releaseYear(selectedTrack?.year, selectedTrack?.tags?.releaseDate)
+                                val playerYear = when {
+                                    settings.hidePlayerYear -> null
+                                    selectedTrack != null -> releaseYear(selectedTrack.year, selectedTrack.tags?.releaseDate) ?: UNKNOWN_YEAR
+                                    fixture -> "2002"
+                                    else -> null
+                                }
                                 PlayerMetadata(
                                     grid,
                                     artist = playerArtist ?: if (fixture) demoPlayerTrack.artist else "Unknown artist",

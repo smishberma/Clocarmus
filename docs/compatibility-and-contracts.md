@@ -103,6 +103,16 @@ Version 0.2-beta (15) removes the experimental build flag and broadens discovery
 serialized records, metadata-reader version, provider identities and playback
 checkpoints remain unchanged. Existing cached records are reused.
 
+On API 29 and later, if Android's external-storage provider throws a
+`NullPointerException` while opening a selected audio document, the scanner and
+player retry that document through Android's equivalent MediaStore URI. This
+works around a provider error observed on Waydroid 13 after folder enumeration
+succeeded. The retry uses the existing document grant and opens the file
+read-only. Source traversal and track identity still use the original SAF URI.
+On the affected Waydroid 13 instance, a scan with the existing grant imported
+all three test tracks (FLAC, Opus and M4A). TagLib read all three, and the player
+advanced through each track's audio.
+
 Three bounded diagnostic reports (first import, latest import, latest scan) are
 retained in separate versioned `library-scan-diagnostics` preferences on IO.
 Reports survive automatic refreshes and process restarts, include scan IDs and

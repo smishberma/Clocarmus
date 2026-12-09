@@ -16,6 +16,16 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Hide 'Year' from main-player screen
+
+Agreed 2026-12-09 · Implemented.
+
+- In Settings → Display, place a toggle labeled **Hide 'Year' from main-player screen** directly below **Show status bar**. Default it to off for new and existing installations. Save the choice across app restarts.
+- With the toggle off, show the track’s year beneath the album name. With it on, hide the entire Year line on the main player, including the “Unknown year” fallback.
+- Keep the artist and album at their current positions and preserve the existing long-press area for artist options. Other screens continue to display and use Year metadata as before.
+
+Validated on `headunit_a6` (API 23). Checked the setting across a process restart, both tagged and unknown year visibility, and the artist-options long press with Year hidden. Captures are in `build/visual-comparison/hide-player-year/`.
+
 ### Menu Screen Redesign and App-Wide Back Icon
 
 Agreed 2026-12-08 · Implemented. Use the [Menu redesign](design/screens/menu-screen/redesign/menu-screen-redesign.png) for the Menu header icons, category row spacing and page indicator position.
@@ -576,7 +586,7 @@ Validation: `assembleDebug`, all 94 unit tests, and `lintDebug` pass (0 lint err
 - Album lists: alphabetical by title. Tracks within albums: disc/track number, with unnumbered tracks after numbered tracks within each disc, alphabetically by title.
 - Folders browser: Previous directory first, folders before audio files, each group in natural numeric name order. Normal playback queues only direct-directory audio; recursive search queues matching audio results across descendants.
 - Custom playlist names: alphabetical. Custom playlist tracks: user-controlled order, new tracks appended. Favorites: newest favorited first. Recent lists: newest import/playback first.
-- Missing title: filename. Missing artist/album: Unknown artist/Unknown album. Missing year: Unknown year; always retain the year row directly below Album on the main player. Missing artwork: local placeholder.
+- For missing metadata, use the filename for the title, Unknown artist for the artist, and Unknown album for the album. For a track without a year, show Unknown year directly below Album when the main-player Year line is visible. Use the local placeholder for missing artwork.
 - No online metadata/artwork lookups or metadata editor.
 
 ### Settings, onboarding and head-unit behavior — shell integrated; library/service integration pending

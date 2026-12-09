@@ -42,7 +42,13 @@ internal suspend fun readPlatformAudio(context: Context, document: AudioDocument
     coroutineContext.ensureActive()
     val retriever = MediaMetadataRetriever()
     try {
-        timings.measure(ScanStage.OPEN_AUDIO) { retriever.setDataSource(context, document.uri) }
+        timings.measure(ScanStage.OPEN_AUDIO) {
+            val asset = openAudioAsset(context, document.uri) ?: throw IOException("Audio file unavailable")
+            asset.use {
+                if (it.declaredLength < 0) retriever.setDataSource(it.fileDescriptor)
+                else retriever.setDataSource(it.fileDescriptor, it.startOffset, it.declaredLength)
+            }
+        }
         coroutineContext.ensureActive()
         fun tag(key: Int) = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
         check(tag(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes") { "No supported audio stream" }
@@ -58,8 +64,10 @@ internal suspend fun readPlatformAudio(context: Context, document: AudioDocument
         val fallbackDate = if (platformYear == null && !mp4) {
             try {
                 timings.measure(ScanStage.DATE_FALLBACK) {
-                    context.contentResolver.openInputStream(document.uri)?.use { stream ->
-                        readId3Date(stream) { coroutineContext.ensureActive() }
+                    openAudioAsset(context, document.uri)?.use { asset ->
+                        asset.createInputStream().use { stream ->
+                            readId3Date(stream) { coroutineContext.ensureActive() }
+                        }
                     }
                 }
             } catch (_: IOException) { null }

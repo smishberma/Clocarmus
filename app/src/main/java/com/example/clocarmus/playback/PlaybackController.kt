@@ -7,6 +7,7 @@ import android.os.*
 import androidx.compose.runtime.*
 import com.example.clocarmus.ClocarmusApplication
 import com.example.clocarmus.library.Availability
+import com.example.clocarmus.library.openAudioAsset
 import com.example.clocarmus.ui.player.*
 import com.example.clocarmus.playback.shuffle.*
 import com.example.clocarmus.ui.startup.OnboardingState
@@ -25,7 +26,7 @@ internal class PlaybackController(
     private val app: Context,
     private val library: com.example.clocarmus.library.LocalLibrary = (app.applicationContext as ClocarmusApplication).library,
     private val shuffleGenerator: suspend (ShufflePreparationInput) -> List<QueueOccurrence> = ::prepareShuffle,
-    private val openAudio: (Uri) -> android.content.res.AssetFileDescriptor? = { app.contentResolver.openAssetFileDescriptor(it, "r") }
+    private val openAudio: (Uri) -> android.content.res.AssetFileDescriptor? = { openAudioAsset(app, it) }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())

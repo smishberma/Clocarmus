@@ -165,6 +165,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                 toggle("Allow music auto-playback on start", settings.autoplay) { onChange(settings.copy(autoplay = it)) }
                 gap(36f); heading("Display"); gap(12f)
                 toggle("Show status bar", settings.statusBar) { onChange(settings.copy(statusBar = it)) }
+                toggle("Hide 'Year' from main-player screen", settings.hidePlayerYear) { onChange(settings.copy(hidePlayerYear = it)) }
                 toggle("Disable buttons fade out in main player", settings.disableFade) { onChange(settings.copy(disableFade = it)) }
                 toggle("Change to right-hand drive (RHD)", settings.rightHandDrive) { onChange(settings.copy(rightHandDrive = it)) }
                 gap(42f); heading("Appearance"); gap(8f)
