@@ -1,18 +1,17 @@
 package com.example.clocarmus.ui.player
 
-internal fun drawerPinnedRows(visiblePins: Int): Int = (visiblePins.coerceIn(0, 6) + 2) / 3
+internal const val DRAWER_COLUMNS = 4
+internal const val DRAWER_APPS_PER_PAGE = DRAWER_COLUMNS * 3
+internal const val DRAWER_PINS_PER_PAGE = DRAWER_COLUMNS
 
-internal fun drawerRegularRange(page: Int, pinnedRows: Int, size: Int): IntRange {
-    val firstCapacity = 9 - pinnedRows * 3
-    val start = if (page == 0) 0 else firstCapacity + (page - 1) * 9
-    val count = if (page == 0) firstCapacity else 9
-    return start.coerceAtMost(size) until (start + count).coerceAtMost(size)
+internal fun drawerPageCount(size: Int, capacity: Int): Int = maxOf(1, (size + capacity - 1) / capacity)
+
+internal fun drawerPageRange(page: Int, size: Int, capacity: Int): IntRange {
+    val start = page * capacity
+    return start until minOf(start + capacity, size)
 }
 
-internal fun toggleDrawerPin(pins: List<String>, identity: String): List<String> = when {
-    identity in pins -> pins - identity
-    pins.size < 6 -> pins + identity
-    else -> pins
-}
+internal fun toggleDrawerPin(pins: List<String>, identity: String): List<String> =
+    if (identity in pins) pins - identity else pins + identity
 
 internal fun drawerNameMatches(label: String, query: String): Boolean = label.contains(query, ignoreCase = true)

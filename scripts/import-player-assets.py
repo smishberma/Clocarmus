@@ -121,7 +121,8 @@ for source in sorted((ROOT / 'design/assets').rglob('*.svg')):
     if source.parent.name == 'logo-brand':
         continue
     analog_clock = source.parent.parent.name == 'analog-clocks'
-    if args.group and (('analog-clocks' if analog_clock else source.parent.name) != args.group):
+    asset_group = source.parent.parent.name if analog_clock or source.parent.name == 'app-drawer-redesign' else source.parent.name
+    if args.group and asset_group != args.group:
         continue
     if args.asset and source.stem != args.asset:
         continue
@@ -137,7 +138,7 @@ for source in sorted((ROOT / 'design/assets').rglob('*.svg')):
         print(target.relative_to(ROOT))
         continue
     name = source.stem.replace('-', '_')
-    prefix = {'menu-page': 'menu', 'track-menu': 'track', 'playlists-screen': '', 'track-collections': 'collections', 'folders-screen': 'folder', 'long-press': 'options', 'queue-screen': 'queue', 'settings-screen': 'settings', 'welcome-onboarding': 'welcome', 'library-scan-onboarding': 'scan', 'app-drawer': 'drawer', 'folder-filter': 'folder_filter', 'about-sreen': ''}.get(source.parent.name, 'player')
+    prefix = {'menu-page': 'menu', 'track-menu': 'track', 'playlists-screen': '', 'track-collections': 'collections', 'folders-screen': 'folder', 'long-press': 'options', 'queue-screen': 'queue', 'settings-screen': 'settings', 'welcome-onboarding': 'welcome', 'library-scan-onboarding': 'scan', 'app-drawer': 'drawer', 'folder-filter': 'folder_filter', 'about-sreen': ''}.get(asset_group, 'player')
     prepared = WORK / f'{prefix}_{source.name}'
     # Outlining text preserves Inter lettering in menu/repeat-one without a runtime SVG library.
     # Outline divider strokes too: Android vectors do not support SVG dash arrays.
