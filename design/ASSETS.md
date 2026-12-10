@@ -126,9 +126,11 @@ References `030`–`031` use the supplied `assets/long-press/info-icon.svg`, imp
 
 ## App drawer redesign
 
-References 03–05 under `screens/app-drawer/` use dedicated drawer layouts and the supplied `assets/app-drawer/search-apps.svg`, `refresh-apps.svg`, and `pin.svg`, imported as `drawer_search_apps.xml`, `drawer_refresh_apps.xml`, and `drawer_pin.xml`. Android Settings uses its drawer SVG variant. The drawer's Close app drawer control uses the shared Back arrow. App icons come from Android package discovery. The options panel and search controls use drawer-specific geometry with bundled Inter. The app-options Close button uses the shared collections button and its supplied `track-collections/button-unpressed.svg` and `button-pressed.svg` resources, including pressed feedback.
+The [drawer and active menu references](screens/app-drawer/re-design/) use five supplied SVGs under `assets/app-drawer/app-drawer-redesign/`. The import script outlines their Inter text and creates the checked-in `drawer_search_bar.xml`, `drawer_app_drawer_menu.xml`, `drawer_app_drawer_menu_active.xml`, `drawer_system_settings_button.xml`, and `drawer_refresh_apps_button.xml` resources. Android package discovery supplies the grid and dock icons. The app-options Pin/Unpin control uses `drawer_pin.xml` and the drawer's Close app drawer control uses the shared Back arrow.
 
-Regenerate with `python3 scripts/import-player-assets.py --group app-drawer`. Enable Launcher mode in the emulator first, then capture with `python3 scripts/compare-main-player.py --screen app-drawer --install`. The comparison uses real installed apps; app icons/names naturally differ from the wireframe.
+The app-options panel and search dialog use bundled Inter. The app-options Close control uses the shared collections button and its supplied pressed and unpressed assets.
+
+Regenerate with `python3 scripts/import-player-assets.py --group app-drawer`. Enable Launcher mode on the emulator, then run `python3 scripts/compare-main-player.py --screen app-drawer --install` and `python3 scripts/compare-main-player.py --screen app-drawer-menu`. The comparison uses real installed apps, so labels and icons differ from the wireframe.
 
 ## About and developer assets
 

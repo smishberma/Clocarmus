@@ -135,6 +135,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val launcher = activity?.launcher
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var drawerOpening by remember { mutableIntStateOf(0) }
+    var drawerMenuOpen by remember(drawerOpen, drawerOpening) { mutableStateOf(false) }
     val drawerApps = if (launcher?.enabled == true) rememberDrawerApps() else null
     LaunchedEffect(launcher?.enabled) { if (launcher?.enabled != true) drawerOpen = false }
     val albumArtPreview = referencePreview && activity?.intent?.getBooleanExtra("album_art_preview", false) == true
@@ -564,7 +565,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             }
             PlayerPaneLayout(settings.rightHandDrive,
                 if (appearanceDropdown != null) Modifier.clearAndSetSemantics {} else Modifier) {
-                BoxWithConstraints(Modifier.fillMaxHeight()) {
+                BoxWithConstraints(Modifier.fillMaxHeight().observeDrawerMenuTaps(drawerMenuOpen, onlyUnconsumed = false) {
+                    drawerMenuOpen = false
+                }) {
                     val grid = PlayerGrid(maxWidth.value, maxHeight.value)
                     MediaVolumeSlider(
                         volume, grid.place(283f, VOLUME_SLIDER_TOP, 434f, VOLUME_SLIDER_HEIGHT),
@@ -866,7 +869,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                 BoxWithConstraints(Modifier.fillMaxHeight()) {
                     PlayerPaneCrossfade(drawerOpen) { open ->
                         if (open) key(drawerOpening) {
-                            AppDrawer(drawerApps, onPopupChanged = drawerTimeout::setSuspended) { drawerOpen = false }
+                            AppDrawer(
+                                drawerApps, drawerMenuOpen, onMenuChanged = { drawerMenuOpen = it },
+                                onPopupChanged = drawerTimeout::setSuspended,
+                            ) { drawerOpen = false }
                         }
                         else {
                             ClockPane(referencePreview, Modifier.fillMaxSize(), settings)
@@ -944,7 +950,7 @@ private fun PlayerNotification(grid: PlayerGrid, filterEnabled: Boolean, opacity
     val iconSize = 54f
     if (filterEnabled) {
         AssetButton("Filter", R.drawable.folder_filter_filter_active_icon_main_player, grid,
-            x, y, (iconSize * 1.21f) / 0.8f, state = "On", opacity = opacity, onClick = onOpenFilter)
+            x, y, (iconSize * 1.2705f) / 0.8f, state = "On", opacity = opacity, onClick = onOpenFilter)
     } else {
         Image(painterResource(R.drawable.player_notifications_off), "Notifications off",
             grid.place(x - iconSize / 2, y - iconSize / 2, iconSize, iconSize).alpha(0.4f * opacity))

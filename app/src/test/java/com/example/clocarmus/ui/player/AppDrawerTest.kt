@@ -9,23 +9,23 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppDrawerTest {
-    @Test fun pinnedRowsReserveOnlyPageOneAndNeverSkipRegularApps() {
-        for (pins in 0..6) {
-            val rows = drawerPinnedRows(pins)
-            assertEquals(if (pins == 0) 0 else if (pins <= 3) 1 else 2, rows)
+    @Test fun gridAndDockPageRangesCoverEveryEntryInOrder() {
+        for (capacity in listOf(DRAWER_APPS_PER_PAGE, DRAWER_PINS_PER_PAGE)) {
             for (size in 0..40) {
-                val pages = drawerPageCount(size + rows * 3)
-                val actual = (0 until pages).flatMap { drawerRegularRange(it, rows, size).toList() }
+                val pages = drawerPageCount(size, capacity)
+                val actual = (0 until pages).flatMap { drawerPageRange(it, size, capacity) }
                 assertEquals((0 until size).toList(), actual)
             }
         }
     }
 
-    @Test fun pinLimitCountsHiddenIdentitiesAndRepinningAppends() {
-        val pins = (1..6).map { "package/$it" }
-        assertEquals(pins, toggleDrawerPin(pins, "package/7"))
+    @Test fun pinningBeyondSixPreservesOrderAndRepinningAppends() {
+        val pins = (1..13).map { "package/$it" }
+            .fold(emptyList<String>(), ::toggleDrawerPin)
+        assertEquals((1..13).map { "package/$it" }, pins)
         val removed = toggleDrawerPin(pins, "package/2")
-        assertEquals(pins.filterNot { it == "package/2" } + "package/2", toggleDrawerPin(removed, "package/2"))
+        assertEquals(pins.filterNot { it == "package/2" }, removed)
+        assertEquals(removed + "package/2", toggleDrawerPin(removed, "package/2"))
     }
 
     @Test fun searchUsesDisplayedNameCaseInsensitiveSubstring() {
@@ -49,14 +49,45 @@ class AppDrawerTest {
         assertEquals(1, closes)
     }
 
-    @Test fun nineEntriesPerPageAndRemovedPackagesClampRetainedPage() {
-        assertEquals(1, drawerPageCount(0))
-        assertEquals(1, drawerPageCount(9))
-        assertEquals(2, drawerPageCount(10))
-        assertEquals(3, drawerPageCount(27))
-        assertEquals(1, clampDrawerPage(4, 10))
-        assertEquals(0, clampDrawerPage(4, 0))
-        assertEquals(0, clampDrawerPage(-1, 30))
+    @Test fun gridHoldsTwelveAppsAndDockHoldsFourPinsPerPage() {
+        assertEquals(1, drawerPageCount(0, DRAWER_APPS_PER_PAGE))
+        assertEquals(1, drawerPageCount(12, DRAWER_APPS_PER_PAGE))
+        assertEquals(2, drawerPageCount(13, DRAWER_APPS_PER_PAGE))
+        assertEquals(1, drawerPageCount(4, DRAWER_PINS_PER_PAGE))
+        assertEquals(2, drawerPageCount(5, DRAWER_PINS_PER_PAGE))
+        assertEquals(3, drawerPageCount(9, DRAWER_PINS_PER_PAGE))
+    }
+
+    @Test fun unavailablePinsKeepTheirSlotsAndPagesUntilTheyResolveAgain() {
+        val pins = (1..5).map { "package/$it" }
+        val available = pins.associateWith { "App $it" }
+        val missing = pins[1]
+
+        val mixed = resolveDrawerPins(pins, available - missing)
+        assertEquals(pins, mixed.map { it.identity })
+        assertEquals(null, mixed[1].app)
+        assertEquals(2, drawerPageCount(mixed.size, DRAWER_PINS_PER_PAGE))
+        assertEquals(pins.last(), mixed[drawerPageRange(1, mixed.size, DRAWER_PINS_PER_PAGE).first].identity)
+
+        val unavailable = resolveDrawerPins(pins, emptyMap<String, String>())
+        assertEquals(pins.map { DrawerPin<String>(it, null) }, unavailable)
+        assertEquals(2, drawerPageCount(unavailable.size, DRAWER_PINS_PER_PAGE))
+
+        val restored = resolveDrawerPins(pins, available)
+        assertEquals(pins, restored.map { it.identity })
+        assertEquals(available[missing], restored[1].app)
+    }
+
+    @Test fun unpinningAnUnavailableAppRemovesOnlyItsSavedComponent() {
+        val catalog = DrawerCatalog().apply {
+            loadPins(listOf("package/first", "package/missing", "package/last"))
+        }
+
+        catalog.unpin("package/missing")
+        catalog.unpin("package/missing")
+
+        assertEquals(listOf("package/first", "package/last"), catalog.pins)
+        assertEquals(catalog.pins, catalog.pinWrites.tryReceive().getOrThrow())
     }
 
     @Test fun drawerTimeoutDoesNotArmSettingsReturnOrChangePlayerFade() = runTest {
