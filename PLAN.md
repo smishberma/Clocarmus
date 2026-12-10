@@ -16,6 +16,17 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Empty App Drawer Dock and Unavailable App Placeholders
+
+Agreed 2026-12-10 · Implemented.
+
+- With zero saved pins, show **No pinned apps** centered horizontally and vertically in the usual rounded dock, including while the drawer menu is open. Keep the dock at its usual size and hide its page dots. Pinning the first app replaces the message with its icon. Removing the last pin restores the message. See the [empty dock reference](design/screens/app-drawer/re-design/app-drawer-redesign-no-pinned.png).
+- Show one placeholder icon in the saved position of each temporarily unavailable pinned app, even when every pin is unavailable. Count each placeholder toward the four pins per page and the page dots. Restore the app icon in place when the app becomes available again.
+- Tapping a placeholder shows **App unavailable**. Long-pressing it offers **Unpin**. Choosing Unpin removes that saved pin.
+- Saved component identities and their order remain in `drawer_pins` (`components_v1`). Package availability changes refresh discovery. While the drawer catalog is active, a full package removal clears that package's pins. See [Android package broadcast documentation](https://developer.android.com/reference/android/content/Intent#ACTION_PACKAGE_FULLY_REMOVED).
+
+Compared the empty dock with the reference on `headunit_a6` (API 23). Checks on `headunit_a6` and `headunit_a10` (API 29) covered the first pin and last Unpin, placeholder paging with the menu open, the tap message, Unpin persistence, page clamping, and real package disable, re-enable, update, and uninstall events. Captures are in `build/visual-comparison/empty-drawer-dock/`. Physical head-unit validation remains pending.
+
 ### App Drawer Redesign and Horizontally Paged Dock
 
 Agreed 2026-12-09 · Implemented. This design supersedes the earlier drawer layout, Search icon placement, six-pin limit and related acceptance checks. Follow the [drawer reference](design/screens/app-drawer/re-design/app-drawer-redesign.png) and [active menu reference](design/screens/app-drawer/re-design/app-drawer-redesign-menu-active.png). Use the [supplied SVG assets](design/assets/app-drawer/app-drawer-redesign/).
@@ -24,7 +35,7 @@ Agreed 2026-12-09 · Implemented. This design supersedes the earlier drawer layo
 - Opening the menu replaces the alphabetical app grid and its page indicator with two actions. **System settings** opens Android Settings using the existing external-launch behavior. **Refresh apps** runs the existing refresh and returns to the grid. Retain the current drawer page where possible, clamping it if the refreshed list has fewer pages.
 - Tapping the active menu button, pressing Back or tapping anywhere outside the menu dismisses it and restores the same drawer page. An outside tap on an interactive control also performs its usual action. In particular, Search opens its dialog in one tap and dismissing the dialog returns to the grid. The dock stays visible and accepts taps, long-presses and horizontal swipes while the menu is open.
 - Show smaller app icons with names in four columns and three rows, up to twelve apps per page. Preserve alphabetical ordering, vertical drawer paging, the existing drawer page indicator behavior and app long-press actions.
-- Keep the dock below the grid across drawer pages. Remove the Pinned heading and pin glyph. Show up to four unlabeled app icons per horizontal dock page in a single fixed-height row. Show a dock page indicator only when more than four pins are visible. Hide the dock when no pins are visible.
+- Keep the dock below the grid across drawer pages. Remove the Pinned heading and pin glyph. Show up to four unlabeled app icons per horizontal dock page in a single fixed-height row. Show a dock page indicator only when more than four pins are saved. The December 10 follow-up specifies the empty dock and placeholder states.
 - Remove the saved-pin limit and its message. Preserve existing pins, oldest-pinned-first order, alphabetical copies and shared Pin/Unpin state. Verify persistence beyond six pins and independent dock paging across at least three pages.
 
 Validated on `headunit_a6` (API 23) with nine pins added through the UI and three dock pages swiped with the menu open. Checks covered restart persistence, shared Unpin state, Back and outside-tap dismissal, one-tap Search, refresh page preservation and clamping, and right-hand-drive placement. On `headunit_a10` (API 29), nine saved pins loaded in order, and Unpin persisted after restart. Captures are in `build/visual-comparison/drawer-redesign/`. Physical head-unit validation remains pending.
@@ -850,9 +861,9 @@ Implementation (2026-11-16): fixed drawer-specific SVG actions, page-one opening
 ##### Pinned apps
 
 - Persist pins across app/process restarts by component identity. Order the dock oldest-pinned first. Pinned apps also keep their alphabetical grid positions and share the same Pin/Unpin state.
-- Hide the dock when it has no visible entries. Show one row of up to four icons per horizontal page below the grid, with page dots when there are multiple dock pages.
+- Show the centered empty-dock message when there are zero saved pins. Show one row of up to four icons per horizontal page below the grid, with page dots when there are multiple dock pages.
 - Long-pressing either copy of a pinned app shows Unpin. Pin/Unpin applies immediately, dismisses the options/search flow, and returns to page one so the change is visible. No manual pin reordering is included.
-- Retain pins for temporarily disabled or unavailable apps, hide them until launchable again, and restore their saved relative order when they return. A failed refresh or missing discovery result alone is not confirmation of uninstall. App updates must not be treated as uninstallations.
+- Retain pins for temporarily disabled or unavailable apps, show placeholders in their saved positions, and restore their icons when they become launchable again. A failed refresh or missing discovery result alone is not confirmation of uninstall. App updates must not be treated as uninstallations.
 
 ##### Search popup
 
@@ -1462,7 +1473,7 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 - Compare the December drawer references with zero, one, four, five, and nine visible pins. Verify three horizontal dock pages alongside independent vertical grid paging and fixed Search, menu, and Back controls. Verify menu dismissal and dock interactions in both pane arrangements.
 - Open from a later page and verify every new drawer opening starts at page one, with or without pins. Refresh in an already open drawer preserves/clamps its page.
 - Pin at least nine apps in a known order, restart, and verify oldest-first persistence, continued alphabetical copies, and shared Unpin state. Unpin returns to the first grid page and clamps the dock page if necessary.
-- Disable or temporarily lose an app and verify its pin survives while hidden; re-enable it and verify its order returns. Confirm uninstall removes its pin. Failed discovery and app updates preserve saved pins.
+- With five saved pins, disable one and verify its placeholder keeps its slot and the second page stays reachable. Check the tap message and long-press Unpin action. Re-enable the app and verify its icon returns in place. Also check an all-placeholder dock and the empty message after removing the last pin. Confirm uninstall removes its pin. Failed discovery and app updates preserve saved pins.
 - Verify app-name search filters immediately regardless of case, includes each pinned/unpinned app once, shows all apps for empty input, and displays “No apps found” for no matches. Check automatic keyboard opening, Clear, Close/query reset, and keyboard-first Android Back.
 - Verify long-press never launches an app, both grid copies and search use the same app options, Close/Back unwind one level, and blank-space taps do not dismiss. Pin/Unpin exits the popup/search flow to page one.
 - Verify native App info targets the selected app, successful external launches close the drawer to the clock, and failures retain the popup with an explanation and unchanged playback.

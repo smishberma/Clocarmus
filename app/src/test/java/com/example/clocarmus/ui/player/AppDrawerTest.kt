@@ -58,6 +58,38 @@ class AppDrawerTest {
         assertEquals(3, drawerPageCount(9, DRAWER_PINS_PER_PAGE))
     }
 
+    @Test fun unavailablePinsKeepTheirSlotsAndPagesUntilTheyResolveAgain() {
+        val pins = (1..5).map { "package/$it" }
+        val available = pins.associateWith { "App $it" }
+        val missing = pins[1]
+
+        val mixed = resolveDrawerPins(pins, available - missing)
+        assertEquals(pins, mixed.map { it.identity })
+        assertEquals(null, mixed[1].app)
+        assertEquals(2, drawerPageCount(mixed.size, DRAWER_PINS_PER_PAGE))
+        assertEquals(pins.last(), mixed[drawerPageRange(1, mixed.size, DRAWER_PINS_PER_PAGE).first].identity)
+
+        val unavailable = resolveDrawerPins(pins, emptyMap<String, String>())
+        assertEquals(pins.map { DrawerPin<String>(it, null) }, unavailable)
+        assertEquals(2, drawerPageCount(unavailable.size, DRAWER_PINS_PER_PAGE))
+
+        val restored = resolveDrawerPins(pins, available)
+        assertEquals(pins, restored.map { it.identity })
+        assertEquals(available[missing], restored[1].app)
+    }
+
+    @Test fun unpinningAnUnavailableAppRemovesOnlyItsSavedComponent() {
+        val catalog = DrawerCatalog().apply {
+            loadPins(listOf("package/first", "package/missing", "package/last"))
+        }
+
+        catalog.unpin("package/missing")
+        catalog.unpin("package/missing")
+
+        assertEquals(listOf("package/first", "package/last"), catalog.pins)
+        assertEquals(catalog.pins, catalog.pinWrites.tryReceive().getOrThrow())
+    }
+
     @Test fun drawerTimeoutDoesNotArmSettingsReturnOrChangePlayerFade() = runTest {
         var closes = 0
         var navigations = 0

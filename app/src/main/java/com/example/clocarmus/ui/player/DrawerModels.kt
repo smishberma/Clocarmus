@@ -14,4 +14,9 @@ internal fun drawerPageRange(page: Int, size: Int, capacity: Int): IntRange {
 internal fun toggleDrawerPin(pins: List<String>, identity: String): List<String> =
     if (identity in pins) pins - identity else pins + identity
 
+internal data class DrawerPin<App : Any>(val identity: String, val app: App?)
+
+internal fun <App : Any> resolveDrawerPins(pins: List<String>, appsById: Map<String, App>): List<DrawerPin<App>> =
+    pins.map { identity -> DrawerPin(identity, appsById[identity]) }
+
 internal fun drawerNameMatches(label: String, query: String): Boolean = label.contains(query, ignoreCase = true)
