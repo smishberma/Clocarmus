@@ -1,6 +1,7 @@
 package com.example.clocarmus.ui.startup
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,7 +17,9 @@ internal class SourceManagement(initial: OnboardingState) {
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     lateinit var save: (OnboardingState, suspend () -> Unit) -> Unit
-    lateinit var add: () -> Unit
+    lateinit var pickFolder: (Uri?) -> Unit
+    fun add() = pickFolder(null)
+    fun grantAccessAgain(folder: OnboardingFolder) = pickFolder(Uri.parse(folder.uri))
     fun save(next: OnboardingState) = save(next) {}
 }
 
@@ -64,8 +67,8 @@ internal fun rememberSourceManagement(initial: OnboardingState, preview: Boolean
             finally { model.busy = false }
         }
     }
-    model.add = {
-        if (!model.busy) try { folderLauncher.launch(null) }
+    model.pickFolder = { initialUri ->
+        if (!model.busy) try { folderLauncher.launch(initialUri) }
         catch (_: android.content.ActivityNotFoundException) { model.error = "No system folder picker is available on this device." }
     }
     return model

@@ -149,6 +149,13 @@ References are `screens/about-screen/redesigned-about-screen.png` and
 transport, action rows and panel buttons reuse the established implementations.
 
 
+## Settings categories and shortcut
+
+The [Settings category mockups](screens/settings-screen/re-design/) use SVGs from
+[assets/settings-screen/](assets/settings-screen/). Entry rows and headings share
+the same vectors. The Settings shortcut reuses the drawer’s three-dot artwork
+in both states.
+
 ## Background settings redesign
 
 The references under `screens/settings-screen/01-settings-redesigned-drop-down-collapsed.png`,

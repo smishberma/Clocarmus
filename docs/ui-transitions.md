@@ -42,8 +42,11 @@ logs are under `build/visual-comparison/browser-performance/`. Physical head-uni
 timing remains unmeasured.
 
 Long-press Back still clears unfinished local work before saving browser state.
-Settings retains its outgoing Appearance page visually while saving its root page
-for the next entry.
+Settings retains its outgoing page visually while saving the Settings home
+for the next entry. Theme destinations return through Theme. Manage folders
+returns through Manage and Library. The Settings home shortcut closes on Back
+or an outside tap. A shortcut rescan opens the shared scan dialog and leaves
+the category list visible when the dialog closes.
 
 Holding the main player's artist, album or year area opens the current track
 artist's options directly, including from paused playback. The shortcut starts

@@ -43,6 +43,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -547,6 +548,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             if (filterOpen) drawerOpen = false else homeNavigation.returnToPlayer()
         }
     }
+    val settingsShortcut = remember { SettingsShortcut(settingsPreview == "settings-shortcut") }
     var appearanceDropdown by remember { mutableStateOf<AppearanceDropdown?>(null) }
     val appearanceDropdownHost = remember { { next: AppearanceDropdown? -> appearanceDropdown = next } }
     CompositionLocalProvider(LocalTrackOptions provides trackOptionsEntry, LocalPlayerHome provides homeNavigation,
@@ -554,7 +556,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         LocalLibraryTracks provides if (fixture) demoBrowserTracks else playlistTracks) {
         Box(Modifier.fillMaxSize().background(
             if (settings.backgroundType == BackgroundType.ALBUM_ART) settings.solidBackground.color else settings.background.color
-        ).observePlayerTouches(inactivity, sliderPointers)
+        ).onGloballyPositioned { settingsShortcut.root = it }
+            .observeCompletedTaps(settingsShortcut.open, onTap = settingsShortcut::dismissOutside)
+            .observePlayerTouches(inactivity, sliderPointers)
             .observeBrowsingTouches(browsingReturn).observeBrowsingTouches(drawerTimeout).onPreviewKeyEvent { browsingReturn.interaction(); drawerTimeout.interaction(); false }) {
             settings.background.gradientAsset?.let { asset ->
                 Image(painterResource(asset), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
@@ -565,7 +569,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             }
             PlayerPaneLayout(settings.rightHandDrive,
                 if (appearanceDropdown != null) Modifier.clearAndSetSemantics {} else Modifier) {
-                BoxWithConstraints(Modifier.fillMaxHeight().observeDrawerMenuTaps(drawerMenuOpen, onlyUnconsumed = false) {
+                BoxWithConstraints(Modifier.fillMaxHeight().observeCompletedTaps(drawerMenuOpen) {
                     drawerMenuOpen = false
                 }) {
                     val grid = PlayerGrid(maxWidth.value, maxHeight.value)
@@ -620,7 +624,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                             }
                                         }
                                         if (destination.page == "settings") {
-                                            SettingsPane(grid, settings, updateSettings, goBack, settingsPreview, onLibrariesRemoved = {
+                                            SettingsPane(grid, settings, updateSettings, goBack, settingsShortcut, settingsPreview, onLibrariesRemoved = {
                                                 playing = false
                                                 position = 0f
                                                 queue = TrackQueue()

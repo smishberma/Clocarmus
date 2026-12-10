@@ -169,6 +169,9 @@ for source in sorted((ROOT / 'design/assets').rglob('*.svg')):
     print(target.relative_to(ROOT))
 
     xml = target.read_text()
+    # Resolve SVG's default currentColor for vectors that Compose tints at runtime.
+    for attribute in ('fillColor', 'strokeColor'):
+        xml = xml.replace(f'android:{attribute}="currentColor"', f'android:{attribute}="#ff000000"')
     if name == 'no_album_art':
         # Intrinsic dp size is only a fallback; Compose supplies the square frame.
         xml = xml.replace('android:width="512dp"', 'android:width="200dp"').replace('android:height="512dp"', 'android:height="200dp"')

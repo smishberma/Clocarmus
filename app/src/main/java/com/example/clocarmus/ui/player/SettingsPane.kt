@@ -1,6 +1,5 @@
 package com.example.clocarmus.ui.player
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -13,6 +12,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -22,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
@@ -34,13 +36,38 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.example.clocarmus.ClocarmusApplication
+import com.example.clocarmus.MainActivity
 import com.example.clocarmus.R
+import com.example.clocarmus.library.LibraryScanDialog
 import com.example.clocarmus.ui.startup.*
+
+private val settingsCategories = linkedMapOf(
+    "Library" to R.drawable.settings_library_icon,
+    "Playback" to R.drawable.settings_playback_icon,
+    "Screen" to R.drawable.settings_screen_icon,
+    "Theme" to R.drawable.settings_themes_icon,
+    "Advanced" to R.drawable.settings_advanced_icon,
+    "About" to R.drawable.settings_about_icon,
+)
+
+private val themeDestinations = linkedMapOf(
+    "Background" to R.drawable.settings_background_icon,
+    "Clock" to R.drawable.settings_clock_icon,
+    "Divider" to R.drawable.settings_divider_icon,
+)
 
 @Composable
 internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: (PlayerSettings) -> Unit,
-                          onExit: () -> Unit, preview: String? = null, onLibrariesRemoved: suspend () -> Unit = {}) {
+                          onExit: () -> Unit, shortcut: SettingsShortcut, preview: String? = null,
+                          onLibrariesRemoved: suspend () -> Unit = {}) {
     var page by rememberSaveable { mutableStateOf(when (preview) {
+        "settings-library" -> "Library"
+        "settings-manage" -> "Manage"
+        "settings-playback" -> "Playback"
+        "settings-screen" -> "Screen"
+        "settings-theme" -> "Theme"
+        "settings-advanced-disabled", "settings-advanced-enabled" -> "Advanced"
         "settings-about" -> "About"; "settings-developer" -> "Developer"; "settings-donate" -> "Donate";
         "settings-background-solid", "settings-background-gradient" -> "Customize background";
         "settings-folders" -> "Manage folders"; "settings-background", "settings-background-expanded" -> "Background"
@@ -59,12 +86,13 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             // Reset the saved entry page while keeping the actual outgoing page visible.
             homeExitPage = page
             page = "Settings"
+            shortcut.open = false
             prompt = null
             expandedAppearance = null
         }
         onDispose { unregister?.invoke() }
     }
-    val scroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    val folderScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val solidPresetScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val gradientPresetScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val privacyScroll = rememberLazyListState()
@@ -75,8 +103,14 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
     }
     val sources = rememberSourceManagement(OnboardingState(), preview != null)
     SourceManagementError(sources)
-    val repository = remember { (context.applicationContext as com.example.clocarmus.ClocarmusApplication).library }
-    if (prompt == "scan") com.example.clocarmus.library.LibraryScanDialog { prompt = null }
+    val repository = remember(context) { (context.applicationContext as ClocarmusApplication).library }
+    fun rescan(source: String? = null) {
+        if (preview == null) {
+            repository.refresh(source)
+            prompt = "scan"
+        }
+    }
+    if (prompt == "scan") LibraryScanDialog { prompt = null }
     if (prompt == "real-exclusions") ExclusionsDialog(sources.state, { prompt = null }, { sources.save(it) })
     if (prompt == "real-reset" || prompt?.startsWith("content:") == true) {
         val target = prompt!!
@@ -96,14 +130,18 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             }) { Text("Remove") } },
             dismissButton = { TextButton(enabled = !sources.busy, onClick = { prompt = null }) { Text("Cancel") } })
     }
-    val launcher = (context as? com.example.clocarmus.MainActivity)?.launcher
+    val launcher = (context as? MainActivity)?.launcher
     val back = {
-        if (expandedAppearance != null) expandedAppearance = null
+        if (shortcut.open) shortcut.open = false
+        else if (expandedAppearance != null) expandedAppearance = null
         else if (page == "Settings") onExit() else page = when (page) {
             "Customize divider" -> "Divider"
             "Customize background" -> "Background"
             "Customize clock" -> "Clock"
             "Exclusions" -> "Manage folders"
+            "Manage folders" -> "Manage"
+            "Manage" -> "Library"
+            in themeDestinations -> "Theme"
             "Privacy policy", "Open source licenses", "Developer" -> "About"
             "Donate" -> "Developer"
             else -> "Settings"
@@ -111,21 +149,16 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
     }
     BackHandler(onBack = back)
     PlayerBackButton(grid, back)
-    Row(grid.place(60f, 183f, 880f, 58f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.settings_settings_icon), null, Modifier.size((50f * grid.scale).dp))
-        Spacer(Modifier.width((48f * grid.scale).dp))
-        PlayerLabel("SETTINGS", Modifier.height((58f * grid.scale).dp), 40f * grid.scale, bold = true)
-    }
+    if (page == "Settings" && homeExitPage == null) SettingsShortcutButton(grid, shortcut)
     val s = grid.scale
     @Composable fun heading(text: String, cyan: Boolean = true, inset: Float = 27f) {
         PlayerLabel(text, Modifier.fillMaxWidth().height((50f * s).dp).padding(start = (inset * s).dp),
             36f * s, Alignment.CenterStart, bold = true, color = if (cyan) Color.Cyan else Color.White)
     }
     @Composable fun gap(height: Float) { Spacer(Modifier.height((height * s).dp)) }
-    @Composable fun action(text: String, onClick: () -> Unit) {
-        PlayerLabel(text, Modifier.fillMaxWidth().height((94f * s).dp).clip(RoundedCornerShape((32f * s).dp))
-            .background(Color(0xff333333)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = (27f * s).dp),
-            40f * s, Alignment.CenterStart)
+    @Composable fun description(text: String) {
+        Text(text, color = Color.White, fontFamily = InterFontFamily, fontSize = (28f * s).sp,
+            modifier = Modifier.padding(horizontal = (36f * s).dp))
     }
     @Composable fun toggle(text: String, value: Boolean, inset: Float = 27f, enabled: Boolean = true, change: (Boolean) -> Unit) {
         Row(Modifier.fillMaxWidth().height((83f * s).dp).alpha(if (enabled) 1f else 0.4f).toggleable(value, enabled = enabled, role = Role.Switch, onValueChange = change)
@@ -155,55 +188,120 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
         }
     }
     PlayerPaneCrossfade(homeExitPage ?: page) { shownPage ->
-        if (shownPage == "Settings") {
-            LaunchedEffect(preview) { if (preview == "settings-scrolled") { snapshotFlow { scroll.maxValue }.collect { if (it > 0) scroll.scrollTo(it) } } }
-            Column(grid.place(41f, 264f, 864f, 732f).verticalScroll(scroll)) {
-                heading("Library"); gap(8f)
-                action("Manual rescan") { if (preview == null) { repository.refresh(); prompt = "scan" } }
-                gap(16f); action("Manage folders") { page = "Manage folders" }
-                gap(42f); heading("Playback"); gap(18f)
-                toggle("Allow music auto-playback on start", settings.autoplay) { onChange(settings.copy(autoplay = it)) }
-                gap(36f); heading("Display"); gap(12f)
-                toggle("Show status bar", settings.statusBar) { onChange(settings.copy(statusBar = it)) }
-                toggle("Hide 'Year' from main-player screen", settings.hidePlayerYear) { onChange(settings.copy(hidePlayerYear = it)) }
-                toggle("Disable buttons fade out in main player", settings.disableFade) { onChange(settings.copy(disableFade = it)) }
-                toggle("Change to right-hand drive (RHD)", settings.rightHandDrive) { onChange(settings.copy(rightHandDrive = it)) }
-                gap(42f); heading("Appearance"); gap(8f)
-                action("Background") { page = "Background" }; gap(16f)
-                action("Clock") { page = "Clock" }; gap(16f)
-                action("Divider") { page = "Divider" }
-                gap(42f); heading("Advanced"); gap(8f)
-                toggle("Launcher mode", launcher?.enabled == true) { launcher?.toggle(it) }
-                androidx.compose.material3.Text("Make Clocarmus behave as a launcher for persistent app boot.",
-                    color = Color.White, fontFamily = InterFontFamily, fontSize = (28f * s).sp,
-                    modifier = Modifier.padding(horizontal = (27f * s).dp))
-                if (launcher?.enabled == true) {
-                    gap(16f)
-                    heading(if (launcher.isDefault) "Default Home app" else "Not the default Home app", cyan = false)
-                    if (launcher.pendingDisable) androidx.compose.material3.Text("Choose another Home app to finish disabling Launcher mode.", color = Color.White, fontSize = (28f * s).sp)
-                    gap(12f); action("Choose Home app") { launcher.chooseHome() }
-                }
-                gap(20f)
-                toggle("Open app after boot", settings.openAfterBoot, enabled = launcher?.isDefault != true) { onChange(settings.copy(openAfterBoot = it)) }
-                androidx.compose.material3.Text(if (launcher?.isDefault == true)
-                    "Android opens the selected Home app independently of this setting." else
-                    "Request opening after boot where Android allows it. This does not enable autoplay.",
-                    color = Color.White, fontFamily = InterFontFamily, fontSize = (28f * s).sp,
-                    modifier = Modifier.padding(horizontal = (27f * s).dp))
-                gap(42f); action("About") { page = "About" }
-                gap(20f)
-                PlayerLabel("Version $versionName", Modifier.fillMaxWidth().height((50f * s).dp), 28f * s,
-                    Alignment.Center)
-                gap(40f)
+        val headingIcon = settingsCategories[shownPage] ?: themeDestinations[shownPage.removePrefix("Customize ").replaceFirstChar(Char::uppercase)]
+            ?: when (shownPage) {
+                "Settings" -> R.drawable.menu_settings_button_new
+                "Manage" -> R.drawable.settings_manage_icon
+                "Manage folders" -> R.drawable.folder_folder_icon
+                "Developer", "Donate" -> R.drawable.settings_about_icon
+                else -> null
             }
-            TrackScrollbar(grid, scroll, emptyList(), "Settings", proportional = true, top = 272f, showAlphabetIndicator = false)
+        if (headingIcon != null) {
+            val title = if (shownPage == "Settings") "SETTINGS" else shownPage.replaceFirstChar(Char::uppercase)
+            SettingsHeading(grid, title, headingIcon)
+        }
+        if (shownPage == "Settings") {
+            if (shortcut.open) {
+                SettingsAction("Rescan now", s, grid.place(50f, 270f, 900f, 122f)
+                    .onGloballyPositioned { shortcut.rescanBounds = it.boundsInRoot() },
+                    icon = R.drawable.settings_rescan_now_icon) {
+                    shortcut.open = false
+                    rescan()
+                }
+            } else {
+                Column(grid.place(36f, 256f, 932f, 768f).clip(RoundedCornerShape((106f * s).dp))) {
+                    settingsCategories.entries.forEachIndexed { index, (category, icon) ->
+                        if (index > 0) gap(8f)
+                        SettingsAction(category, s, icon = icon, height = if (index == 0) 132f else 119f,
+                            rounded = false) { page = category }
+                    }
+                }
+            }
+        } else if (shownPage == "Library" || shownPage == "Manage" || shownPage == "Theme") {
+            Column(grid.place(50f, 277f, 900f, 660f), verticalArrangement = Arrangement.spacedBy((22f * s).dp)) {
+                when (shownPage) {
+                    "Library" -> {
+                        SettingsAction("Rescan now", s, icon = R.drawable.settings_rescan_now_icon) { rescan() }
+                        SettingsAction("Manage", s, icon = R.drawable.settings_manage_icon, navigates = true) {
+                            page = "Manage"
+                        }
+                    }
+                    "Manage" -> {
+                        SettingsAction("View scan status", s, icon = R.drawable.settings_scan_status_icon, navigates = true) {
+                            if (preview == null) prompt = "scan"
+                        }
+                        SettingsAction("Manage folders", s, icon = R.drawable.folder_folder_icon, navigates = true) {
+                            page = "Manage folders"
+                        }
+                    }
+                    "Theme" -> themeDestinations.forEach { (destination, icon) ->
+                        SettingsAction(destination, s, icon = icon, navigates = true) { page = destination }
+                    }
+                }
+            }
+        } else if (shownPage == "Playback" || shownPage == "Screen") {
+            Column(grid.place(60f, 251f, 880f, 610f)) {
+                if (shownPage == "Playback") {
+                    toggle("Allow music auto-playback on start", settings.autoplay) { onChange(settings.copy(autoplay = it)) }
+                } else {
+                    toggle("Show status bar", settings.statusBar) { onChange(settings.copy(statusBar = it)) }
+                    gap(12f)
+                    toggle("Hide 'Year' from main-player screen", settings.hidePlayerYear) { onChange(settings.copy(hidePlayerYear = it)) }
+                    gap(12f)
+                    toggle("Disable buttons fade out in main player", settings.disableFade) { onChange(settings.copy(disableFade = it)) }
+                    gap(48f)
+                    Spacer(Modifier.fillMaxWidth().padding(horizontal = (27f * s).dp).height((3f * s).dp)
+                        .background(Color.Gray))
+                    gap(45f)
+                    toggle("Change to right-hand drive (RHD)", settings.rightHandDrive) { onChange(settings.copy(rightHandDrive = it)) }
+                }
+            }
+        } else if (shownPage == "Advanced") {
+            val isDefault = when (preview) {
+                "settings-advanced-enabled" -> true
+                "settings-advanced-disabled" -> false
+                else -> launcher?.isDefault == true
+            }
+            val launcherEnabled = if (preview in setOf("settings-advanced-enabled", "settings-advanced-disabled")) {
+                isDefault
+            } else launcher?.enabled == true
+            Column(grid.place(50f, 251f, 900f, 773f).verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape((40f * s).dp)).background(Color(0xff333333))
+                    .padding(vertical = (22f * s).dp)) {
+                    toggle("Launcher mode", launcherEnabled, inset = 36f) { if (preview == null) launcher?.toggle(it) }
+                    description("Make Clocarmus behave as a launcher for persistent app boot.")
+                }
+                gap(18f)
+                Row(Modifier.fillMaxWidth().height((100f * s).dp).padding(horizontal = (43f * s).dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(if (isDefault) R.drawable.settings_default_home_icon_enabled
+                        else R.drawable.settings_default_home_icon_disabled), null, Modifier.size((53f * s).dp))
+                    Spacer(Modifier.width((30f * s).dp))
+                    PlayerLabel(if (isDefault) "Clocarmus is default home" else "Clocarmus is not default home",
+                        Modifier.fillMaxHeight(), 38f * s)
+                }
+                if (preview == null && launcher?.pendingDisable == true) {
+                    description("Choose another Home app to finish disabling Launcher mode.")
+                }
+                gap(30f)
+                SettingsAction("Open Home app options", s, icon = R.drawable.settings_open_home_options_icon) {
+                    if (preview == null) launcher?.chooseHome()
+                }
+                gap(24f)
+                toggle("Open app after boot", settings.openAfterBoot, enabled = !isDefault) {
+                    onChange(settings.copy(openAfterBoot = it))
+                }
+                description(if (isDefault) "Android opens the selected Home app independently of this setting."
+                    else "Request opening after boot where Android allows it. This does not enable autoplay.")
+            }
         } else if (shownPage == "About") {
-            Image(painterResource(R.drawable.about_banner), "Clocarmus", grid.place(80f, 255f, 840f, 454f),
+            Image(painterResource(R.drawable.about_banner), "Clocarmus", grid.place(80f, 242f, 840f, 420f),
                 contentScale = ContentScale.Fit)
-            Column(grid.place(68f, 732f, 864f, 316f)) {
-                action("Developer") { page = "Developer" }; gap(16f)
-                action("Privacy policy") { page = "Privacy policy" }; gap(16f)
-                action("Open source licenses") { page = "Open source licenses" }
+            PlayerLabel("Version $versionName", grid.place(68f, 668f, 864f, 45f), 32f * s)
+            Column(grid.place(68f, 732f, 864f, 316f), verticalArrangement = Arrangement.spacedBy((16f * s).dp)) {
+                SettingsAction("Developer", s, height = 94f, navigates = true) { page = "Developer" }
+                SettingsAction("Privacy policy", s, height = 94f, navigates = true) { page = "Privacy policy" }
+                SettingsAction("Open source licenses", s, height = 94f, navigates = true) { page = "Open source licenses" }
             }
         } else if (shownPage == "Developer") {
             DeveloperPane(grid) { page = "Donate" }
@@ -215,11 +313,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                 if (shownPage == "Privacy policy") privacyScroll else licensesScroll)
         } else if (shownPage in setOf("Background", "Clock", "Divider")) {
             val typeLabel = "$shownPage type"
-            Column(grid.place(95f, 264f, 800f, 100f)) {
-                heading(shownPage, inset = 0f)
-                gap(8f)
-                heading(typeLabel, cyan = false, inset = 0f)
-            }
+            PlayerLabel(typeLabel, grid.place(95f, 322f, 800f, 50f), 36f * s, Alignment.CenterStart, bold = true)
             val (options, selectedIndex) = when (shownPage) {
                 "Clock" -> ClockType.entries.map { it.label } to settings.clockType.ordinal
                 "Divider" -> DividerType.entries.map { it.label } to settings.dividerType.ordinal
@@ -303,58 +397,49 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                 TrackScrollbar(grid, presetScroll, emptyList(), "Background presets", proportional = true,
                     top = 342f, showAlphabetIndicator = false)
             }
-        } else {
-            val folderScroll = rememberSaveable(shownPage, saver = ScrollState.Saver) { ScrollState(0) }
-            Column(grid.place(41f, 264f, 890f, 732f).verticalScroll(folderScroll)) {
-                heading(shownPage, cyan = shownPage != "Manage folders"); gap(30f)
-                if (shownPage == "Manage folders" && preview == null) {
-                    if (sources.state.folders.isEmpty()) heading("No folders added", false)
-                    sources.state.folders.forEach { source ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                PlayerLabel(source.name, Modifier.fillMaxWidth().height((52f * s).dp), 40f * s, Alignment.CenterStart, bold = true)
-                                PlayerLabel(source.location, Modifier.fillMaxWidth().height((52f * s).dp), 30f * s, Alignment.CenterStart)
-                            }
-                            TextButton(enabled = !sources.busy, onClick = { prompt = source.uri }) { Text("Remove") }
-                        }
-                        TextButton(onClick = { repository.refresh(source.uri); prompt = "scan" }) { Text("Rescan this source") }
-                        TextButton(onClick = { sources.add() }) { Text("Grant access again") }
+        } else if (shownPage == "Manage folders") {
+            val folders = if (preview == null) sources.state.folders else {
+                demoFolderTree.contents(null).filter { it.id in settings.sources }.map {
+                    OnboardingFolder(it.id, if (it.id == "music") "My Music" else it.name, "USB storage - ${it.name}")
+                }
+            }
+            Column(grid.place(50f, 277f, 900f, 747f).verticalScroll(folderScroll)) {
+                SettingsAction("Add folder", s, icon = R.drawable.settings_add_folder_icon, enabled = !sources.busy) {
+                    if (preview == null) sources.add() else prompt = "add"
+                }
+                gap(22f)
+                SettingsAction("Exclusions", s, icon = R.drawable.settings_exclusions_icon, enabled = !sources.busy) {
+                    if (preview == null) prompt = "real-exclusions" else page = "Exclusions"
+                }
+                gap(82f)
+                heading("Added folders", cyan = false, inset = 47f)
+                gap(39f)
+                if (folders.isEmpty()) {
+                    heading("No folders added", cyan = false, inset = 47f)
+                    gap(24f)
+                }
+                folders.forEach { source ->
+                    key(source.uri) {
+                        SettingsFolderCard(source.name, source.location, s, canEdit = !sources.busy,
+                            onRemove = { prompt = source.uri }, onRescan = { rescan(source.uri) },
+                            onPermissions = { if (preview == null) sources.grantAccessAgain(source) })
                         gap(24f)
                     }
-                    action("Scan status") { prompt = "scan" }; gap(27f)
-                    action("ADD FOLDER") { sources.add() }; gap(27f)
-                    action("Exclusions") { prompt = "real-exclusions" }; gap(27f)
-                    action("Reset all (remove all libraries)") { if (!sources.busy) prompt = "real-reset" }
-                } else if (shownPage == "Manage folders") {
-                    val sources = demoFolderTree.contents(null).filter { it.id in settings.sources }
-                    if (sources.isEmpty()) { heading("No folders added", false); gap(30f) }
-                    sources.forEach { source ->
-                        Row(Modifier.fillMaxWidth().height((120f * s).dp), verticalAlignment = Alignment.CenterVertically) {
-                            Image(painterResource(R.drawable.folder_folder_icon), null, Modifier.padding((12f * s).dp).size((76f * s).dp))
-                            Column(Modifier.weight(1f).padding(start = (18f * s).dp)) {
-                                PlayerLabel(if (preview != null && source.id == "music") "My Music" else source.name,
-                                    Modifier.fillMaxWidth().height((52f * s).dp), 40f * s, Alignment.CenterStart, bold = true)
-                                PlayerLabel(if (preview != null) "USB storage - My Music" else "Demo library - ${source.name}",
-                                    Modifier.fillMaxWidth().height((52f * s).dp), 38f * s, Alignment.CenterStart)
-                            }
-                            Box(Modifier.size((100f * s).dp).clickable(role = Role.Button, onClickLabel = "Remove ${source.name}") { prompt = source.id }, contentAlignment = Alignment.Center) {
-                                Image(painterResource(R.drawable.settings_remove_library_button), "Remove ${source.name}", Modifier.size((54f * s).dp))
-                            }
-                        }; gap(24f)
-                    }
-                    gap(35f)
-                    PlayerLabel("ADD FOLDER", Modifier.align(Alignment.CenterHorizontally).size((440f * s).dp, (63f * s).dp)
-                        .clip(RoundedCornerShape(percent = 50)).background(Color.White).clickable(role = Role.Button) { prompt = "add" },
-                        30f * s, bold = true, color = Color.Black)
-                    gap(45f); action("Exclusions") { page = "Exclusions" }; gap(27f)
-                    action("Reset all (remove all libraries)") { prompt = "reset" }
-                } else {
-                    val candidates = demoFolderTree.entries.filter { it.directory && it.parent != null && demoFolderTree.source(it.id)?.id in settings.sources }
-                    if (candidates.isEmpty()) heading("No subfolders to exclude", false)
-                    candidates.forEach { folder ->
-                        toggle(demoFolderTree.path(folder, null), folder.id in settings.exclusions) { excluded ->
-                            onChange(settings.copy(exclusions = if (excluded) settings.exclusions + folder.id else settings.exclusions - folder.id))
-                        }
+                }
+                SettingsAction("Reset all (remove all libraries)", s,
+                    icon = R.drawable.settings_reset_library_icon, enabled = !sources.busy) {
+                    prompt = if (preview == null) "real-reset" else "reset"
+                }
+            }
+        } else if (shownPage == "Exclusions") {
+            Column(grid.place(41f, 264f, 890f, 732f).verticalScroll(rememberScrollState())) {
+                heading("Exclusions")
+                gap(30f)
+                val candidates = demoFolderTree.entries.filter { it.directory && it.parent != null && demoFolderTree.source(it.id)?.id in settings.sources }
+                if (candidates.isEmpty()) heading("No subfolders to exclude", false)
+                candidates.forEach { folder ->
+                    toggle(demoFolderTree.path(folder, null), folder.id in settings.exclusions) { excluded ->
+                        onChange(settings.copy(exclusions = if (excluded) settings.exclusions + folder.id else settings.exclusions - folder.id))
                     }
                 }
             }

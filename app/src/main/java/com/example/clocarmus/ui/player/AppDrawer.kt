@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
@@ -232,7 +233,7 @@ internal fun AppDrawer(
         catch (_: RuntimeException) { Toast.makeText(context, "Unable to open this app. It may be unavailable or disabled.", Toast.LENGTH_SHORT).show() }
     }
     BoxWithConstraints(
-        Modifier.fillMaxSize().observeDrawerMenuTaps(menuOpen, onlyUnconsumed = true, onTap = ::dismissMenu),
+        Modifier.fillMaxSize().observeCompletedTaps(menuOpen, onlyUnconsumed = true) { dismissMenu() },
     ) {
         val grid = PlayerGrid(maxWidth.value, maxHeight.value)
         val keyboardHeight = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp().value }
@@ -477,7 +478,11 @@ private fun DrawerAsset(
 }
 
 // Observe completed taps after child controls receive them, without claiming the gesture from either pane.
-internal fun Modifier.observeDrawerMenuTaps(enabled: Boolean, onlyUnconsumed: Boolean, onTap: () -> Unit): Modifier =
+internal fun Modifier.observeCompletedTaps(
+    enabled: Boolean,
+    onlyUnconsumed: Boolean = false,
+    onTap: (Offset) -> Unit,
+): Modifier =
     if (!enabled) this else pointerInput(onlyUnconsumed) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
@@ -486,7 +491,7 @@ internal fun Modifier.observeDrawerMenuTaps(enabled: Boolean, onlyUnconsumed: Bo
                 val change = changes.singleOrNull() ?: break
                 if (change.id != down.id || (change.position - down.position).getDistance() > viewConfiguration.touchSlop ||
                     change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
-                if (!change.pressed && (!onlyUnconsumed || !change.isConsumed)) onTap()
+                if (!change.pressed && (!onlyUnconsumed || !change.isConsumed)) onTap(change.position)
             } while (change.pressed)
         }
     }

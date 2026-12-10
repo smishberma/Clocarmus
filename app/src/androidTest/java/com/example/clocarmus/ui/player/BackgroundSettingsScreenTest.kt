@@ -101,7 +101,9 @@ class BackgroundSettingsScreenTest : InstrumentationTestCase() {
             assertSelected("Potion")
             back()
             back()
-            awaitNode("Manual rescan")
+            awaitNode("Theme")
+            back()
+            awaitNode("SETTINGS")
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

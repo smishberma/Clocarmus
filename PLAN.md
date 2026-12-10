@@ -16,6 +16,19 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Settings Categories and Rescan Shortcut
+
+Agreed 2026-12-10 · Implemented. This redesign supersedes earlier Settings navigation and layout descriptions. Use the [Settings mockups](design/screens/settings-screen/re-design/) and [Settings SVG assets](design/assets/settings-screen/).
+
+- Replace the scrolling Settings home with six category rows in this order: **Library**, **Playback**, **Screen**, **Theme**, **Advanced**, **About**. Match each category or destination icon between its entry button and its screen heading. Category rows turn white with dark text and icon while pressed. Within a category, use a trailing chevron for rows that navigate to another screen. Reuse the shared Back button, audio slider, transport controls and pane transitions. Back returns through the category hierarchy, and holding Back retains the shortcut to the player.
+- On Settings home, place the shortcut button to the right of the slider. Tapping it shows its active artwork and replaces the categories with **Rescan now**. Tapping it again, pressing Back or tapping outside dismisses the shortcut and restores the categories. **Rescan now** starts the same full-library scan as the Library action and opens the existing scan-status dialog. Closing the dialog after a shortcut scan returns to the categories.
+- **Library** contains **Rescan now** and **Manage**. Manage opens a screen with **View scan status** and **Manage folders**. View scan status displays the current scan status. Manage folders places **Add folder** and **Exclusions** above the **Added folders** list. Each folder has its own outlined card showing its name, location and three actions. **Remove** uses the existing removal confirmation, **Rescan** rescans that source, and **Permissions** opens the existing grant-access-again flow. Keep **Reset all (remove all libraries)** below the cards with its existing confirmation.
+- **Playback** contains the existing autoplay toggle. **Screen** contains **Show status bar**, **Hide 'Year' from main-player screen**, and **Disable buttons fade out in main player**, followed by a divider and **Change to right-hand drive (RHD)**. **Theme** links to the existing **Background**, **Clock**, and **Divider** screens. Preserve saved preferences, their defaults and the existing customization flows.
+- **Advanced** contains **Launcher mode**, its description, the Home status, **Open Home app options**, and the existing **Open app after boot** setting. Show a green check with “Clocarmus is default home” when Android reports Clocarmus as the default Home app. Otherwise show the × with “Clocarmus is not default home”, including when Launcher mode is enabled but another Home app is selected. **Open Home app options** invokes the existing Choose Home app action in either state. Refresh the status on return from Android and preserve the existing boot-option and pending-disable behavior.
+- **About** displays the app version and retains its existing destinations.
+
+Compared the Settings screens and category pressed states on `headunit_a6` (API 23). Navigation and rescan checks passed on `headunit_a6` and `headunit_a10` (API 29). On API 29, changing Android's default Home app refreshed the Advanced status on return, and the shortcut worked with right-hand drive enabled. Captures are in `build/visual-comparison/settings-categories/`. Physical head-unit validation remains pending.
+
 ### Empty App Drawer Dock and Unavailable App Placeholders
 
 Agreed 2026-12-10 · Implemented.
@@ -44,7 +57,7 @@ Validated on `headunit_a6` (API 23) with nine pins added through the UI and thre
 
 Agreed 2026-12-09 · Implemented.
 
-- In Settings → Display, place a toggle labeled **Hide 'Year' from main-player screen** directly below **Show status bar**. Default it to off for new and existing installations. Save the choice across app restarts.
+- In Settings → Screen, place a toggle labeled **Hide 'Year' from main-player screen** directly below **Show status bar**. Default it to off for new and existing installations. Save the choice across app restarts.
 - With the toggle off, show the track’s year beneath the album name. With it on, hide the entire Year line on the main player, including the “Unknown year” fallback.
 - Keep the artist and album at their current positions and preserve the existing long-press area for artist options. Other screens continue to display and use Year metadata as before.
 
@@ -99,7 +112,7 @@ Use `design/01-main-player.png` as the primary reference, the remaining screen m
 
 - Landscape-only, fixed 50/50 left/right division across supported landscape sizes. Full-screen by default; the opt-in status-bar setting applies during normal use, while splash/onboarding remain full-screen.
 - Left side: album artwork, title, artist, album, year directly below album, playback controls, progress, volume, shuffle, repeat, and Rewind 10 seconds. Browsing/settings replace left-side content.
-- Right side by default: persistent day, digital clock, and date during normal app use, including browsing/settings. Settings > Display > Change to right-hand drive (RHD) swaps the clock to the left and the player/browsers/settings/panels to the right, preserving the split and centered divider styles. Splash and onboarding follow their separate full-screen mockups.
+- Right side by default: persistent day, digital clock, and date during normal app use, including browsing/settings. Settings > Screen > Change to right-hand drive (RHD) swaps the clock to the left and the player/browsers/settings/panels to the right, preserving the split and centered divider styles. Splash and onboarding follow their separate full-screen mockups.
 - Retain previous, play/pause, and next controls across browsing/settings, as shown.
 - Keep the screen awake while the app UI is visible, even when paused; do not hold the display awake from the background.
 - Background choices: Solid colors Default (black), Indigo, Coffee, Grey, and Gradients Default, Modern, Law, Potion, Lava (updated reference 038). Preserve readable white controls/text. Embedded album-art backgrounds are specified below; arbitrary background images remain out of scope.

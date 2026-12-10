@@ -49,9 +49,9 @@ The clock stays visible while you browse. Your library and settings are stored l
 
 Open **Years** on the first Menu page. Years are listed newest first, followed by **Unknown year**. Selecting a year opens its tracks, and search works within that year. Swipe left or tap the second dot to reach **Folders** and **Filter**.
 
-Tap the **Settings** gear beside the Menu volume slider from either page. To add or remove folders, open **Manage folders**. Use **Manual rescan** to refresh your library after changing its files.
+Tap the **Settings** gear beside the Menu volume slider from either page. To add or remove folders, open **Library → Manage → Manage folders**. Choose **Rescan now** from **Library** or from the shortcut beside the Settings volume slider. **Library → Manage → View scan status** opens the scan report.
 
-In **Settings → Display**, turn on **Hide 'Year' from main-player screen** to hide the year below the album name. The year is shown by default.
+In **Settings → Screen**, turn on **Hide 'Year' from main-player screen** to hide the year below the album name. The year is shown by default.
 
 Open **Menu → Settings → About** to read the privacy policy and open source license notices. Both documents are bundled with the APK and available offline.
 
