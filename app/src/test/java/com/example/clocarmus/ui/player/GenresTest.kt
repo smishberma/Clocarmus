@@ -37,7 +37,7 @@ class GenresTest {
         val album = genreAlbums(library, matching).single()
         assertEquals(3, matching.size)
         assertEquals(12, album.tracks.size)
-        assertEquals("Various Artists - Unknown year - 12 songs", album.subtitle)
+        assertEquals("\u2068Various Artists\u2069 - \u2066Unknown year\u2069 - \u206612 songs\u2069", album.subtitle)
         assertEquals((1..12).map(Int::toString), album.tracks.map { it.id })
         assertEquals(3, genreCollection(album.tracks, "Rock").size)
         assertEquals(12, artistCollection(library, "Various Artists", ArtistScope.ALBUM).size)

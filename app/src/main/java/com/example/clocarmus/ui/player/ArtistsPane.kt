@@ -35,6 +35,9 @@ internal data class ArtistEntry(val name: String, val tracks: List<TrackMenuEntr
     }
 }
 
+internal fun albumCountLabel(count: Int): String =
+    leftToRightLabel("$count ${if (count == 1) "Album" else "Albums"}")
+
 /** Group by the track Artist tag, retaining unavailable entries and distinct physical copies. */
 internal fun groupArtists(tracks: List<TrackMenuEntry>): List<ArtistEntry> = tracks
     .map { it.copy(artist = it.artist.ifBlank { "Unknown artist" }, album = it.album.ifBlank { "Unknown album" }) }
@@ -119,8 +122,7 @@ internal fun ArtistsPane(
         val tracks = artist?.tracks.orEmpty().filter { it.title.contains(query, true) }
         val rows = when (page) {
             "artists" -> artists.filter { it.name.contains(query, true) }.map {
-                val count = it.distinctAlbumCount
-                BrowserRow(it.name, it.name, "$count ${if (count == 1) "Album" else "Albums"}")
+                BrowserRow(it.name, it.name, albumCountLabel(it.distinctAlbumCount))
             }
             "albums" -> (if (preview == "artist-albums") demoTrackTitles.map {
                 BrowserRow(it, it, when (it) { "Pebble" -> "2012"; "Quartz" -> "1999"; "Ripple" -> "2002"; "Saffron" -> "2003"; "Summit" -> "2004"; else -> "2002" })

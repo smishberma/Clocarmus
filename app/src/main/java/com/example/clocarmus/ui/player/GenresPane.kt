@@ -70,8 +70,8 @@ internal fun GenresPane(
             "Classical" to 4, "Folk" to 2).map { (title, count) -> BrowserRow(genreKey(title), title, "$count Tracks") }
             else genres.map { BrowserRow(it.key, it.name, "${it.tracks.size} ${if (it.tracks.size == 1) "Track" else "Tracks"}") }
         "genre-artists" -> if (preview == "genre-artists") listOf("Pebble" to 1, "Quartz" to 1, "Ripple" to 1,
-            "Saffron" to 2, "Summit" to 3).map { (title, count) -> BrowserRow(title, title, "$count ${if (count == 1) "Album" else "Albums"}") }
-            else artists.map { BrowserRow(it.name, it.name, "${it.distinctAlbumCount} ${if (it.distinctAlbumCount == 1) "Album" else "Albums"}") }
+            "Saffron" to 2, "Summit" to 3).map { (title, count) -> BrowserRow(title, title, albumCountLabel(count)) }
+            else artists.map { BrowserRow(it.name, it.name, albumCountLabel(it.distinctAlbumCount)) }
         "genre-albums" -> if (preview == "genre-albums") groupAlbums(demoAlbumTracks).filter { it.identity.title in listOf("Pebble", "Quartz", "Ripple", "Saffron", "Summit") }
             .map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }
             else albums.map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }

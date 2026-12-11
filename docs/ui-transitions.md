@@ -30,6 +30,12 @@ without composing intermediate rows. All Tracks sorts and filters on Default whe
 the library or query changes, retaining the query with its displayed results for
 playback scope. Transport and navigation recompositions reuse those results.
 
+Clocarmus uses a left-to-right layout in every system locale. The seek bar starts
+under the elapsed-time label on the left and advances to the right. Arabic text
+retains its natural reading direction within labels. Album subtitles isolate the
+artist, year, and song count so Arabic names do not reorder the neighboring
+fields. English album and song counts keep the number before the noun.
+
 Queue and custom playlist Reorder mode use the same six-dot handle on the left.
 The current track keeps its playback indicator in Reorder mode. The lifted row
 stays under the grab point as the list scrolls, and neighboring rows slide when
