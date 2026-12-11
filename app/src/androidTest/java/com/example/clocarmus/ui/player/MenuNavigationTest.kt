@@ -4,21 +4,27 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Looper
 import android.os.SystemClock
 import android.test.InstrumentationTestCase
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import com.example.clocarmus.ClocarmusApplication
 import com.example.clocarmus.MainActivity
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @Suppress("DEPRECATION")
 class MenuNavigationTest : InstrumentationTestCase() {
@@ -162,10 +168,11 @@ class MenuNavigationTest : InstrumentationTestCase() {
         instrumentation.runOnMainSync {
             activity.setContentView(ComposeView(activity).apply {
                 setContent {
-                    val catalog = remember {
-                        DrawerCatalog().apply {
+                    val catalog = remember { DrawerCatalog() }
+                    LaunchedEffect(catalog) {
+                        catalog.refreshFrom {
                             val icon = ImageBitmap(1, 1)
-                            apps = List(13) { index ->
+                            List(13) { index ->
                                 DrawerApp(ComponentName("test.drawer", "App$index"), "App $index", icon)
                             }
                         }
@@ -189,6 +196,80 @@ class MenuNavigationTest : InstrumentationTestCase() {
         awaitNode("App 12")
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         awaitNode("Drawer closed")
+    }
+
+    fun testDrawerReusesIndexAcrossOpeningsAndPinsUntilRefresh() = withPlayer(menuPreview = false) { activity ->
+        val catalog = DrawerCatalog()
+        val icon = ImageBitmap(1, 1)
+        val alpha = DrawerApp(ComponentName("test.drawer", "Alpha"), "Alpha", icon)
+        val beta = DrawerApp(ComponentName("test.drawer", "Beta"), "Beta", icon)
+        val alphaId = alpha.component.flattenToString()
+        val discovered = AtomicReference(listOf(alpha, beta))
+        val discoveryCalls = AtomicInteger()
+        fun discoverApps(): List<DrawerApp> {
+            assertFalse(Looper.myLooper() == Looper.getMainLooper())
+            discoveryCalls.incrementAndGet()
+            return discovered.get()
+        }
+        fun snapshot(): DrawerCatalogSnapshot {
+            var result: DrawerCatalogSnapshot? = null
+            instrumentation.runOnMainSync { result = catalog.snapshot }
+            return requireNotNull(result)
+        }
+        fun longPress(label: String) {
+            assertTrue(clickableNode(label).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+        }
+        instrumentation.runOnMainSync {
+            catalog.loadPins(emptyList())
+            activity.setContentView(ComposeView(activity).apply {
+                setContent {
+                    var drawerOpen by remember { mutableStateOf(true) }
+                    var menuOpen by remember { mutableStateOf(false) }
+                    LaunchedEffect(catalog) {
+                        catalog.refreshFrom(::discoverApps)
+                        for (request in catalog.refreshes) catalog.refreshFrom(::discoverApps)
+                    }
+                    if (drawerOpen) {
+                        AppDrawer(catalog, menuOpen, { menuOpen = it }, onPopupChanged = {}) { drawerOpen = false }
+                    } else {
+                        BasicText("Reopen drawer", Modifier.clickable { drawerOpen = true })
+                    }
+                }
+            })
+        }
+
+        awaitNode("Alpha")
+        val original = snapshot()
+        val originalIndex = original.appsById
+        repeat(2) {
+            click("Close app drawer")
+            click("Reopen drawer")
+            longPress("Alpha")
+            awaitNode("App info")
+            click("Pin")
+            awaitNode("App drawer menu")
+            longPress("Alpha")
+            click("Unpin")
+            awaitNode("App drawer menu")
+            assertSame(original, snapshot())
+            assertSame(originalIndex, snapshot().appsById)
+        }
+        assertEquals(1, discoveryCalls.get())
+
+        longPress("Alpha")
+        click("Pin")
+        discovered.set(listOf(beta))
+        click("App drawer menu")
+        click("Refresh apps")
+        awaitNode("App unavailable")
+        val refreshed = snapshot()
+        assertNotSame(originalIndex, refreshed.appsById)
+        assertEquals(listOf(beta), refreshed.apps)
+        assertNull(refreshed.appsById[alphaId])
+        assertEquals(2, discoveryCalls.get())
+        longPress("App unavailable")
+        awaitNode("Unpin")
+        assertNull(findNode("App info"))
     }
 
     private fun withPlayer(menuPreview: Boolean = true, test: (Activity) -> Unit) {

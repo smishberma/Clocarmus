@@ -7,6 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -92,7 +95,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
         }
         onDispose { unregister?.invoke() }
     }
-    val folderScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    val folderScroll = rememberLazyListState()
     val solidPresetScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val gradientPresetScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val privacyScroll = rememberLazyListState()
@@ -152,8 +155,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
     if (page == "Settings" && homeExitPage == null) SettingsShortcutButton(grid, shortcut)
     val s = grid.scale
     @Composable fun heading(text: String, cyan: Boolean = true, inset: Float = 27f) {
-        PlayerLabel(text, Modifier.fillMaxWidth().height((50f * s).dp).padding(start = (inset * s).dp),
-            36f * s, Alignment.CenterStart, bold = true, color = if (cyan) Color.Cyan else Color.White)
+        SettingsSectionHeading(text, s, cyan, inset)
     }
     @Composable fun gap(height: Float) { Spacer(Modifier.height((height * s).dp)) }
     @Composable fun description(text: String) {
@@ -403,34 +405,19 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     OnboardingFolder(it.id, if (it.id == "music") "My Music" else it.name, "USB storage - ${it.name}")
                 }
             }
-            Column(grid.place(50f, 277f, 900f, 747f).verticalScroll(folderScroll)) {
-                SettingsAction("Add folder", s, icon = R.drawable.settings_add_folder_icon, enabled = !sources.busy) {
+            SettingsFolderList(
+                grid, folderScroll, folders, canEdit = !sources.busy,
+                onAdd = {
                     if (preview == null) sources.add() else prompt = "add"
-                }
-                gap(22f)
-                SettingsAction("Exclusions", s, icon = R.drawable.settings_exclusions_icon, enabled = !sources.busy) {
+                },
+                onExclusions = {
                     if (preview == null) prompt = "real-exclusions" else page = "Exclusions"
-                }
-                gap(82f)
-                heading("Added folders", cyan = false, inset = 47f)
-                gap(39f)
-                if (folders.isEmpty()) {
-                    heading("No folders added", cyan = false, inset = 47f)
-                    gap(24f)
-                }
-                folders.forEach { source ->
-                    key(source.uri) {
-                        SettingsFolderCard(source.name, source.location, s, canEdit = !sources.busy,
-                            onRemove = { prompt = source.uri }, onRescan = { rescan(source.uri) },
-                            onPermissions = { if (preview == null) sources.grantAccessAgain(source) })
-                        gap(24f)
-                    }
-                }
-                SettingsAction("Reset all (remove all libraries)", s,
-                    icon = R.drawable.settings_reset_library_icon, enabled = !sources.busy) {
-                    prompt = if (preview == null) "real-reset" else "reset"
-                }
-            }
+                },
+                onRemove = { prompt = it.uri },
+                onRescan = { rescan(it.uri) },
+                onPermissions = { if (preview == null) sources.grantAccessAgain(it) },
+                onReset = { prompt = if (preview == null) "real-reset" else "reset" },
+            )
         } else if (shownPage == "Exclusions") {
             Column(grid.place(41f, 264f, 890f, 732f).verticalScroll(rememberScrollState())) {
                 heading("Exclusions")
@@ -478,5 +465,66 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     else settings.copy(sources = settings.sources - target, exclusions = settings.exclusions.filterNot { demoFolderTree.source(it)?.id == target }.toSet()))
                 prompt = null
             }) { Text("Remove") } }, dismissButton = { TextButton(onClick = { prompt = null }) { Text(if (target == "add") "Close" else "Cancel") } })
+    }
+}
+
+@Composable
+private fun SettingsSectionHeading(text: String, scale: Float, cyan: Boolean, inset: Float) {
+    PlayerLabel(text, Modifier.fillMaxWidth().height((50f * scale).dp).padding(start = (inset * scale).dp),
+        36f * scale, Alignment.CenterStart, bold = true, color = if (cyan) Color.Cyan else Color.White)
+}
+
+@Composable
+internal fun SettingsFolderList(
+    grid: PlayerGrid,
+    scroll: LazyListState,
+    folders: List<OnboardingFolder>,
+    canEdit: Boolean,
+    onAdd: () -> Unit,
+    onExclusions: () -> Unit,
+    onRemove: (OnboardingFolder) -> Unit,
+    onRescan: (OnboardingFolder) -> Unit,
+    onPermissions: (OnboardingFolder) -> Unit,
+    onReset: () -> Unit,
+) {
+    val scale = grid.scale
+    val cardGap = (24f * scale).dp
+    val cardGapPx = with(LocalDensity.current) { cardGap.roundToPx() }
+    val visibleCards by remember(scroll, cardGapPx) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val layout = scroll.layoutInfo
+            // A retained item can still be composed, and its trailing gap alone can be visible.
+            layout.visibleItemsInfo.filter { item ->
+                item.offset < layout.viewportEndOffset &&
+                    item.offset + item.size - cardGapPx > layout.viewportStartOffset
+            }.mapTo(mutableSetOf()) { it.key }
+        }
+    }
+    LazyColumn(grid.place(50f, 277f, 900f, 747f), state = scroll) {
+        item {
+            Column {
+                SettingsAction("Add folder", scale, icon = R.drawable.settings_add_folder_icon, enabled = canEdit, onClick = onAdd)
+                Spacer(Modifier.height((22f * scale).dp))
+                SettingsAction("Exclusions", scale, icon = R.drawable.settings_exclusions_icon, enabled = canEdit, onClick = onExclusions)
+                Spacer(Modifier.height((82f * scale).dp))
+                SettingsSectionHeading("Added folders", scale, cyan = false, inset = 47f)
+                Spacer(Modifier.height((39f * scale).dp))
+                if (folders.isEmpty()) {
+                    SettingsSectionHeading("No folders added", scale, cyan = false, inset = 47f)
+                    Spacer(Modifier.height(cardGap))
+                }
+            }
+        }
+        items(folders, key = { it.uri }) { source ->
+            SettingsFolderCard(source.name, source.location, scale, canEdit,
+                marquee = source.uri in visibleCards,
+                onRemove = { onRemove(source) }, onRescan = { onRescan(source) },
+                onPermissions = { onPermissions(source) })
+            Spacer(Modifier.height(cardGap))
+        }
+        item {
+            SettingsAction("Reset all (remove all libraries)", scale,
+                icon = R.drawable.settings_reset_library_icon, enabled = canEdit, onClick = onReset)
+        }
     }
 }

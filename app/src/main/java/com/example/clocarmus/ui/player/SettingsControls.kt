@@ -120,6 +120,7 @@ internal fun SettingsFolderCard(
     location: String,
     scale: Float,
     canEdit: Boolean,
+    marquee: Boolean,
     onRemove: () -> Unit,
     onRescan: () -> Unit,
     onPermissions: () -> Unit,
@@ -130,9 +131,9 @@ internal fun SettingsFolderCard(
             .padding(horizontal = (58f * scale).dp, vertical = (32f * scale).dp),
     ) {
         PlayerLabel(name, Modifier.fillMaxWidth().height((54f * scale).dp), 40f * scale, Alignment.CenterStart,
-            bold = true, marquee = true)
+            bold = true, marquee = marquee)
         PlayerLabel(location, Modifier.fillMaxWidth().height((43f * scale).dp), 32f * scale, Alignment.CenterStart,
-            marquee = true)
+            marquee = marquee)
         Spacer(Modifier.height((43f * scale).dp))
         Row(horizontalArrangement = Arrangement.spacedBy((48f * scale).dp)) {
             FolderCardAction("Remove", scale, Modifier.weight(1f), Color(0xff650000), canEdit, onRemove)

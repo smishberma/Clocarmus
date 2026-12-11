@@ -69,6 +69,10 @@ import java.text.Collator
 
 internal data class DrawerApp(val component: ComponentName, val label: String, val icon: ImageBitmap)
 
+internal class DrawerCatalogSnapshot(val apps: List<DrawerApp>) {
+    val appsById: Map<String, DrawerApp> = apps.associateBy { it.component.flattenToString() }
+}
+
 private const val DRAWER_COLUMN_WIDTH = 214f
 private const val DRAWER_ROW_PITCH = 243f
 private const val DRAWER_ICON_SIZE = 124f
@@ -97,8 +101,10 @@ private fun loadDrawerApps(context: Context): List<DrawerApp> {
 
 /** Discovery is serialized; requests arriving during a scan are conflated. */
 internal class DrawerCatalog {
-    var apps by mutableStateOf<List<DrawerApp>?>(null)
+    var snapshot by mutableStateOf<DrawerCatalogSnapshot?>(null)
+        private set
     var refreshing by mutableStateOf(false)
+        private set
     var pins by mutableStateOf<List<String>>(emptyList())
         private set
     var pinsLoaded by mutableStateOf(false)
@@ -108,6 +114,16 @@ internal class DrawerCatalog {
     private val removedPackagesDuringLoad = mutableSetOf<String>()
 
     fun refresh() { if (!refreshing) refreshes.trySend(Unit) }
+
+    suspend fun refreshFrom(discoverApps: () -> List<DrawerApp>) {
+        refreshing = true
+        try {
+            snapshot = withContext(Dispatchers.IO) { DrawerCatalogSnapshot(discoverApps()) }
+        } finally {
+            refreshing = false
+        }
+    }
+
     fun togglePin(identity: String) = updatePins(toggleDrawerPin(pins, identity))
     fun unpin(identity: String) = updatePins(pins - identity)
 
@@ -120,7 +136,15 @@ internal class DrawerCatalog {
         }
     }
 
-    fun removePackagePins(packageName: String) {
+    fun onPackageBroadcast(intent: Intent) {
+        if (intent.action == Intent.ACTION_PACKAGE_FULLY_REMOVED) {
+            intent.data?.schemeSpecificPart?.let(::removePackagePins)
+        } else {
+            refreshes.trySend(Unit)
+        }
+    }
+
+    private fun removePackagePins(packageName: String) {
         if (pinsLoaded) updatePins(pins.filterNot { ComponentName.unflattenFromString(it)?.packageName == packageName })
         else removedPackagesDuringLoad.add(packageName)
     }
@@ -154,10 +178,7 @@ internal fun rememberDrawerApps(): DrawerCatalog {
     DisposableEffect(context, lifecycle) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == Intent.ACTION_PACKAGE_FULLY_REMOVED) {
-                    intent.data?.schemeSpecificPart?.let(catalog::removePackagePins)
-                }
-                catalog.refreshes.trySend(Unit)
+                catalog.onPackageBroadcast(intent)
             }
         }
         val filter = IntentFilter().apply {
@@ -179,12 +200,11 @@ internal fun rememberDrawerApps(): DrawerCatalog {
     LaunchedEffect(catalog) {
         catalog.refreshes.trySend(Unit)
         for (request in catalog.refreshes) {
-            catalog.refreshing = true
-            try { catalog.apps = withContext(Dispatchers.IO) { loadDrawerApps(context) } }
+            try { catalog.refreshFrom { loadDrawerApps(context) } }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: RuntimeException) {
                 Toast.makeText(context, "Unable to refresh apps. Please try again.", Toast.LENGTH_SHORT).show()
-            } finally { catalog.refreshing = false }
+            }
         }
     }
     return catalog
@@ -204,10 +224,10 @@ internal fun AppDrawer(
     var search by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var options by remember { mutableStateOf<String?>(null) }
-    val apps = catalog?.apps
+    val snapshot = catalog?.snapshot
+    val apps = snapshot?.apps
     val pins = catalog?.pins.orEmpty()
-    val appsById = remember(apps) { apps.orEmpty().associateBy { it.component.flattenToString() } }
-    val pinned = remember(pins, appsById) { resolveDrawerPins(pins, appsById) }
+    val pinned = remember(pins, snapshot) { resolveDrawerPins(pins, snapshot?.appsById.orEmpty()) }
     val pages = drawerPageCount(apps.orEmpty().size, DRAWER_APPS_PER_PAGE)
     val dockPages = drawerPageCount(pinned.size, DRAWER_PINS_PER_PAGE)
     val pager = rememberPagerState { pages }
@@ -343,7 +363,7 @@ internal fun AppDrawer(
             DrawerPill(grid, "Close", 530f, top - 110f, 380f, action = ::closeSearch)
         } else {
             val identity = options!!
-            val app = appsById[identity]
+            val app = snapshot?.appsById?.get(identity)
             val isPinned = identity in pins
             Box(grid.place(120f, 400f, 760f, 338f).clip(RoundedCornerShape((56f * grid.scale).dp)).background(Color(0xff4b4b4b)))
             DrawerAppIcon(app, null, grid.place(189f, 455f, 168f, 168f))

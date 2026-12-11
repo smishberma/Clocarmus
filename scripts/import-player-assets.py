@@ -29,6 +29,13 @@ WORK = ROOT / 'build/svg-import'
 DEST = ROOT / 'app/src/main/res/drawable'
 WORK.mkdir(parents=True, exist_ok=True)
 DEST.mkdir(parents=True, exist_ok=True)
+RETIRED_ASSETS = {
+    'app-drawer/android-settings-button.svg',
+    'app-drawer/android-settings-button-pressed.svg',
+    'app-drawer/refresh-apps.svg',
+    'app-drawer/search-apps.svg',
+    'settings-screen/settings-icon.svg',
+}
 cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
 jars = sorted(str(p) for p in cache.rglob('*.jar') if not p.name.endswith(('-sources.jar', '-javadoc.jar')))
 if not jars:
@@ -116,9 +123,12 @@ def import_analog_clock(source):
         print(target.relative_to(ROOT))
 
 
-for source in sorted((ROOT / 'design/assets').rglob('*.svg')):
+assets = ROOT / 'design/assets'
+for source in sorted(assets.rglob('*.svg')):
     # Branding has separate adaptive layers and legacy PNG exports.
     if source.parent.name == 'logo-brand':
+        continue
+    if source.relative_to(assets).as_posix() in RETIRED_ASSETS:
         continue
     analog_clock = source.parent.parent.name == 'analog-clocks'
     asset_group = source.parent.parent.name if analog_clock or source.parent.name == 'app-drawer-redesign' else source.parent.name
