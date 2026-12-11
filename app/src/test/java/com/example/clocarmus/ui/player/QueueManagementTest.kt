@@ -98,12 +98,22 @@ class QueueManagementTest {
         assertEquals(stopped.entries, resumed.queue.entries)
         assertEquals(stopped.currentId, resumed.queue.currentId)
     }
+    @Test fun liftedCenterCrossesAndRecrossesTheSameNeighborMidpoint() {
+        assertEquals(2, reorderTarget(2, 99f, 100, 6))
+        assertEquals(3, reorderTarget(2, 101f, 100, 6))
+        assertEquals(2, reorderTarget(2, 99f, 100, 6))
+        assertEquals(1, reorderTarget(2, -101f, 100, 6))
+        assertEquals(2, reorderTarget(2, -99f, 100, 6))
+        assertEquals(0, reorderTarget(2, -500f, 100, 6))
+        assertEquals(6, reorderTarget(2, 600f, 100, 6))
+    }
+
     @Test fun virtualPreviewMatchesEveryCommittedMoveWithoutChangingTheQueue() {
         val q = queue("a", "b", "a", "c", "d", "e")
         val original = q.entries.toList()
         val ids = q.entries.map { it.id }
         for (from in q.entries.indices) for (to in q.entries.indices) {
-            assertEquals(q.reorder(ids, ids[from], to).entries, queuePreview(q.entries, from, to))
+            assertEquals(q.reorder(ids, ids[from], to).entries, movedRowPreview(q.entries, from, to))
             assertEquals(original, q.entries)
         }
     }

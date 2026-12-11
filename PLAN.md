@@ -16,6 +16,23 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Animated Drag Reordering in Queue and Custom Playlists
+
+Agreed 2026-12-11 · Implemented.
+
+- Use the same drag interaction in Queue and in a custom playlist’s Reorder mode. Start from the six-dot Queue handle, which both screens show on the left. The whole row follows the finger vertically from the point where it was grabbed. Keep its size and add a subtle lift shadow. Keep the current row’s playback highlight and indicator visible in both screens throughout the gesture.
+- When the dragged row’s center crosses a neighboring row’s midpoint, slide that neighbor smoothly into the vacated space. Reverse the movement when the user drags back across the midpoint. Holding the row near either edge of the list scrolls toward that edge, allowing a move across several screens in one gesture.
+- Preview the order during the drag. On release, settle the row into the gap, remove the shadow and apply the move once. Cancelling discards only the current preview. Preserve earlier drops and any intervening playback changes.
+- A Queue drop updates the playback sequence using the exact dragged occurrence, including when a track appears more than once. Preserve the current occurrence, playback position, playing or paused state and existing shuffle and scheduling rules.
+- A custom playlist drop saves its order immediately. **Done** exits Reorder mode. Editing the playlist preserves any active playback queue created from it.
+
+Compared the Queue and custom playlist screens on `headunit_a6` (API 23), including
+the lifted playback highlight and settled order. Emulator checks on API 23 and
+API 29 covered midpoint reversal, cancellation, duplicate occurrences, playback
+continuity, multi-screen edge scrolling and playlist persistence. Captures and
+test logs are in `build/visual-comparison/animated-reorder/`. Physical head-unit
+validation remains pending.
+
 ### Settings Categories and Rescan Shortcut
 
 Agreed 2026-12-10 · Implemented. This redesign supersedes earlier Settings navigation and layout descriptions. Use the [Settings mockups](design/screens/settings-screen/re-design/) and [Settings SVG assets](design/assets/settings-screen/).
@@ -1585,7 +1602,7 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 - Overview shows the three built-ins in fixed order, divider, alphabetical custom playlists, and the empty-custom-list message when appropriate; all rows scroll together. Both plus-button states match supplied SVGs, and no detail screen shows a plus button.
 - Create/rename trim names and reject blank, case-insensitive duplicate, and reserved names. Cancel leaves data unchanged. Create stays on the overview; rename preserves membership and stable identity.
 - Only custom playlists offer Rename/Remove. Remove requires confirmation and leaves audio files and the active queue intact, including when the deleted playlist supplied that queue.
-- Favorites sorts by most recent membership; removing a favorite does not delete its track. Custom-track removal affects only that playlist, new tracks append, duplicate membership is rejected, and drag reordering persists after Done.
+- Favorites sorts by most recent membership; removing a favorite does not delete its track. Custom-track removal affects only that playlist, new tracks append, duplicate membership is rejected, and each completed reorder drop persists. Done exits Reorder mode.
 - Import/play 51 distinct tracks to verify each recent list holds 50. Replay an older track to verify it moves to the top without duplication. Failed starts and paused restoration do not update Recently played; unchanged reconnects do not update Recently added.
 - Selecting a song snapshots displayed order, preserves shuffle, and arms the 15-second return. Subsequent recent-list updates, playlist edits, or deletion do not mutate that queue; editing cancels pending return.
 - Verify distinct empty messages, track subtitles/indicators, Back hierarchy and restored scroll positions, and unchanged clock/transport availability. Recently played uses the shared built-in layout; populated custom playlists use `015` and empty custom playlists use `016`.

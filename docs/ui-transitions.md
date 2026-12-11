@@ -30,6 +30,15 @@ without composing intermediate rows. All Tracks sorts and filters on Default whe
 the library or query changes, retaining the query with its displayed results for
 playback scope. Transport and navigation recompositions reuse those results.
 
+Queue and custom playlist Reorder mode use the same six-dot handle on the left.
+The current track keeps its playback indicator in Reorder mode. The lifted row
+stays under the grab point as the list scrolls, and neighboring rows slide when
+its center crosses their original midpoints. Releasing commits one move. Cancel
+restores the order from before that gesture, including any earlier drops. Queue
+moves use occurrence IDs and apply to the live playback sequence. Custom playlist
+moves update the saved playlist immediately and leave the active queue intact.
+Done exits Reorder mode.
+
 Browser validation on 2026-11-27: debug build, compatibility verification, lint
 (0 errors), Android test APK assembly and 235 JVM tests pass; the existing mixed
 duplicate scalability benchmark remains skipped. Three browser instrumentation
