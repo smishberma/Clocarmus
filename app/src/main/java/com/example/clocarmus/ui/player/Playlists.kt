@@ -61,6 +61,12 @@ internal data class PlaylistLibrary(
         else -> custom.firstOrNull { it.id == id }?.tracks.orEmpty()
     }
 }
+// Resolve the target in the latest full order, including tracks hidden from the browser.
+internal fun PlaylistLibrary.movePlaylistTrack(playlistId: String, trackId: String, targetId: String): PlaylistLibrary {
+    val order = trackIds(playlistId)
+    val target = order.indexOf(targetId)
+    return if (target >= 0 && trackId != targetId) reorder(playlistId, trackId, target) else this
+}
 private fun boundedRecent(tracks: List<TimedTrack>) = tracks.asReversed().sortedByDescending { it.timestamp }.take(50)
 
 internal val playlistFixtureTracks = listOf("Imagine", "Science", "Love", "Frat", "Summit", "New Day", "Lollypop", "Ripple", "Ada", "Hello")

@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ArtistsTest {
+    @Test fun albumCountsKeepTheEnglishWordAfterTheNumber() {
+        assertEquals("\u20661 Album\u2069", albumCountLabel(1))
+        assertEquals("\u206612 Albums\u2069", albumCountLabel(12))
+    }
+
     @Test fun groupingKeepsDisconnectedCopiesButCountsDistinctAlbums() {
         val tracks = listOf(
             TrackMenuEntry("Zulu", "Ripple", "Album", "2002", "usb:1"),

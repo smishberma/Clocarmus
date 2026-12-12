@@ -516,6 +516,29 @@ class LocalLibraryTest : InstrumentationTestCase() {
         runBlocking { repository.removeMissing(setOf(id)) }
         assertTrue(repository.state.value.records.isEmpty())
     }
+    fun testPlaylistDropPersistsOrderAlongsideRecentPlayback() {
+        access.extraFiles = 2
+        refresh()
+        val tracks = repository.state.value.tracks
+        assertEquals(3, tracks.size)
+        val ids = tracks.map { it.id }
+        runBlocking { repository.editPlaylists { it.create("Trip") } }
+        val playlist = repository.state.value.playlists.custom.single().id
+        runBlocking {
+            repository.editPlaylists { library ->
+                ids.fold(library) { updated, id -> updated.add(playlist, id, 1) }
+            }
+            repository.editPlaylists { it.playbackStarted(tracks[1], 2) }
+            repository.editPlaylists { it.movePlaylistTrack(playlist, ids[0], ids[2]) }
+            repository.close()
+        }
+        repository = LocalLibrary(context, access)
+        awaitIdle { repository.completedScan.value != null }
+        val saved = repository.state.value.playlists
+        assertEquals(ids.drop(1) + ids.first(), saved.trackIds(playlist))
+        assertEquals(listOf(ids[1]), saved.trackIds(RECENT_PLAYED))
+    }
+
     fun testDisconnectedDriveRetainsIdentityAndPlaylistsAcrossRestartAndReconnect() =
         verifyUnavailableSourceRecovery(Availability.DISCONNECTED)
 

@@ -130,6 +130,8 @@ The [drawer and active menu references](screens/app-drawer/re-design/) use five 
 
 The app-options panel and search dialog use bundled Inter. The app-options Close control uses the shared collections button and its supplied pressed and unpressed assets.
 
+The importer skips the retired Android Settings, pressed Android Settings, Refresh apps and Search apps SVGs at the root of `assets/app-drawer/`, along with `assets/settings-screen/settings-icon.svg`. Their source artwork remains available for the older design references.
+
 Regenerate with `python3 scripts/import-player-assets.py --group app-drawer`. Enable Launcher mode on the emulator, then run `python3 scripts/compare-main-player.py --screen app-drawer --install` and `python3 scripts/compare-main-player.py --screen app-drawer-menu`. The comparison uses real installed apps, so labels and icons differ from the wireframe.
 
 ## About and developer assets
@@ -148,6 +150,13 @@ References are `screens/about-screen/redesigned-about-screen.png` and
 `screens/about-screen/about-developer.png`. Back, volume, Settings heading, clock,
 transport, action rows and panel buttons reuse the established implementations.
 
+
+## Settings categories and shortcut
+
+The [Settings category mockups](screens/settings-screen/re-design/) use SVGs from
+[assets/settings-screen/](assets/settings-screen/). Entry rows and headings share
+the same vectors. The Settings shortcut reuses the drawer’s three-dot artwork
+in both states.
 
 ## Background settings redesign
 

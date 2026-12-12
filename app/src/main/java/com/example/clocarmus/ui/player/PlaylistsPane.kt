@@ -41,7 +41,7 @@ internal fun PlaylistsPane(
     grid: PlayerGrid, playlistId: String?, library: PlaylistLibrary,
     tracks: List<TrackMenuEntry>, selectedTrackId: String?, playing: Boolean,
     inactivity: BrowsingReturnInactivity, onChange: (PlaylistLibrary) -> Unit,
-    onBack: () -> Unit, onOpen: (String) -> Unit,
+    onReorder: (String, String, String) -> Unit, onBack: () -> Unit, onOpen: (String) -> Unit,
     onSelect: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit, onEditingChanged: (Boolean) -> Unit
 ) {
     val trackOptions = LocalTrackOptions.current
@@ -121,11 +121,7 @@ internal fun PlaylistsPane(
             trackRows = true, showSearch = false, showHeading = false, emptyMessage = "", onLongClick = if (custom != null || playlistId == FAVORITES) { id ->
                 inactivity.cancel(); target = id; action = "track"
             } else null, reordering = editing,
-            onMove = { id, index ->
-                val target = shownTracks.getOrNull(index)
-                val fullIndex = custom?.tracks?.indexOf(target?.id) ?: -1
-                if (fullIndex >= 0) onChange(library.reorder(playlistId, id, fullIndex))
-            },
+            onMove = { id, target -> onReorder(playlistId, id, target) },
             showScrollbar = shownTracks.size > 5)
         if (shownTracks.isEmpty()) {
             val emptyColor = Color(0xffaaaaaa)

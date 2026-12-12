@@ -16,9 +16,21 @@ class AlbumsTest {
         val compilation = albums.first { it.identity.artist == "Various Artists" }
         assertEquals(3, compilation.tracks.size)
         assertEquals("2002", compilation.year)
-        assertEquals("Various Artists - 2002 - 3 songs", compilation.subtitle)
+        assertEquals("\u2068Various Artists\u2069 - \u20662002\u2069 - \u20663 songs\u2069", compilation.subtitle)
         assertEquals(1, compilation.tracks.count { !it.available })
-        assertEquals("Singer A - Unknown year - 1 song", albums.first().subtitle)
+        assertEquals("\u2068Singer A\u2069 - \u2066Unknown year\u2069 - \u20661 song\u2069", albums.first().subtitle)
+    }
+
+    @Test fun arabicArtistCannotChangeTheDirectionOfYearOrSongCount() {
+        val track = TrackMenuEntry("Sidi Wesalak", "انغام - موقع دندنها", "Single", "2003")
+        val subtitle = groupAlbums(listOf(track)).single().subtitle
+        assertEquals("\u2068انغام - موقع دندنها\u2069 - \u20662003\u2069 - \u20661 song\u2069", subtitle)
+    }
+
+    @Test fun mixedScriptArtistKeepsExactSubtitleWithUnknownYearAndMultipleSongs() {
+        val track = TrackMenuEntry("Song", "Angham - أنغام", "Album", year = " ")
+        val album = groupAlbums(listOf(track, track.copy(id = "another", year = null))).single()
+        assertEquals("\u2068Angham - أنغام\u2069 - \u2066Unknown year\u2069 - \u20662 songs\u2069", album.subtitle)
     }
 
     @Test fun numericDiscAndTrackOrderPutsUnnumberedLastAndBreaksTies() {

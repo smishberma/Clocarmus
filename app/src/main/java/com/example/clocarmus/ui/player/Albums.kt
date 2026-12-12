@@ -2,6 +2,13 @@ package com.example.clocarmus.ui.player
 
 import java.io.Serializable
 
+private const val FIRST_STRONG_ISOLATE = '\u2068'
+private const val LEFT_TO_RIGHT_ISOLATE = '\u2066'
+private const val POP_DIRECTIONAL_ISOLATE = '\u2069'
+
+internal fun leftToRightLabel(text: String): String =
+    "$LEFT_TO_RIGHT_ISOLATE$text$POP_DIRECTIONAL_ISOLATE"
+
 internal enum class ArtistScope { TRACK, ALBUM }
 internal data class AlbumIdentity(val title: String, val artist: String) : Serializable {
     val key: String get() = "${title.length}:$title$artist"
@@ -16,7 +23,27 @@ internal data class AlbumEntry(val identity: AlbumIdentity, val tracks: List<Tra
         .groupingBy { it }.eachCount().entries
         .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         .firstOrNull()?.key ?: "Unknown year"
-    val subtitle: String get() = "${identity.artist} - $year - ${tracks.size} ${if (tracks.size == 1) "song" else "songs"}"
+    val subtitle: String get() {
+        // Keep artist, year and count separate so RTL names cannot reorder neighboring fields.
+        val artist = identity.artist
+        val releaseYear = year
+        val count = tracks.size
+        // Reserve room for the controls, separators, and up to ten count digits.
+        return buildString(artist.length + releaseYear.length + 28) {
+            append(FIRST_STRONG_ISOLATE)
+            append(artist)
+            append(POP_DIRECTIONAL_ISOLATE)
+            append(" - ")
+            append(LEFT_TO_RIGHT_ISOLATE)
+            append(releaseYear)
+            append(POP_DIRECTIONAL_ISOLATE)
+            append(" - ")
+            append(LEFT_TO_RIGHT_ISOLATE)
+            append(count)
+            append(if (count == 1) " song" else " songs")
+            append(POP_DIRECTIONAL_ISOLATE)
+        }
+    }
 }
 internal fun albumTrackOrder(tracks: List<TrackMenuEntry>): List<TrackMenuEntry> = tracks.sortedWith(
     compareBy<TrackMenuEntry> { it.discNumber?.takeIf { n -> n > 0 } ?: 1 }

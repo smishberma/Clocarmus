@@ -70,7 +70,7 @@ class LauncherController(private val activity: Activity, private val requestSele
     }
 
     fun chooseHome() {
-        val request = if (Build.VERSION.SDK_INT >= 29 && !pendingDisable) {
+        val request = if (Build.VERSION.SDK_INT >= 29 && enabled && !pendingDisable) {
             val roles = activity.getSystemService(RoleManager::class.java)
             if (roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME))
                 roles.createRequestRoleIntent(RoleManager.ROLE_HOME) else Intent(Settings.ACTION_HOME_SETTINGS)

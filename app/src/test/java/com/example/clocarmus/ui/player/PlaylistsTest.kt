@@ -40,6 +40,15 @@ class PlaylistsTest {
         assertTrue(library.custom.isEmpty())
         assertEquals(listOf("a", "b", "c"), queue)
     }
+    @Test fun visibleTrackMoveUsesTheLatestFullOrderAndKeepsPlaybackHistory() {
+        val original = PlaylistLibrary(custom = listOf(SavedPlaylist("trip", "Trip", listOf("a", "hidden", "b"))))
+        val latest = original.add("trip", "c", 1)
+            .playbackStarted(TrackMenuEntry("B", "Artist", "Album", id = "b"), 2)
+        val moved = latest.movePlaylistTrack("trip", "a", "b")
+        assertEquals(listOf("hidden", "b", "a", "c"), moved.trackIds("trip"))
+        assertEquals(latest.played, moved.played)
+        assertEquals(moved, moved.movePlaylistTrack("trip", "a", "missing"))
+    }
     @Test fun favoritesUseOriginalMembershipTimeUntilRemovedAndAddedAgain() {
         var library = PlaylistLibrary().add(FAVORITES, "a", 1).add(FAVORITES, "b", 2).add(FAVORITES, "a", 3)
         assertEquals(listOf("b", "a"), library.trackIds(FAVORITES))

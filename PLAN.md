@@ -16,6 +16,37 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Animated Drag Reordering in Queue and Custom Playlists
+
+Agreed 2026-12-11 · Implemented.
+
+- Use the same drag interaction in Queue and in a custom playlist’s Reorder mode. Start from the six-dot Queue handle, which both screens show on the left. The whole row follows the finger vertically from the point where it was grabbed. Keep its size and add a subtle lift shadow. Keep the current row’s playback highlight and indicator visible in both screens throughout the gesture.
+- When the dragged row’s center crosses a neighboring row’s midpoint, slide that neighbor smoothly into the vacated space. Reverse the movement when the user drags back across the midpoint. Holding the row near either edge of the list scrolls toward that edge, allowing a move across several screens in one gesture.
+- Preview the order during the drag. On release, settle the row into the gap, remove the shadow and apply the move once. Cancelling discards only the current preview. Preserve earlier drops and any intervening playback changes.
+- A Queue drop updates the playback sequence using the exact dragged occurrence, including when a track appears more than once. Preserve the current occurrence, playback position, playing or paused state and existing shuffle and scheduling rules.
+- A custom playlist drop saves its order immediately. **Done** exits Reorder mode. Editing the playlist preserves any active playback queue created from it.
+
+Compared the Queue and custom playlist screens on `headunit_a6` (API 23), including
+the lifted playback highlight and settled order. Emulator checks on API 23 and
+API 29 covered midpoint reversal, cancellation, duplicate occurrences, playback
+continuity, multi-screen edge scrolling and playlist persistence. Captures and
+test logs are in `build/visual-comparison/animated-reorder/`. Physical head-unit
+validation remains pending.
+
+### Settings Categories and Rescan Shortcut
+
+Agreed 2026-12-10 · Implemented. This redesign supersedes earlier Settings navigation and layout descriptions. Use the [Settings mockups](design/screens/settings-screen/re-design/) and [Settings SVG assets](design/assets/settings-screen/).
+
+- Replace the scrolling Settings home with six category rows in this order: **Library**, **Playback**, **Screen**, **Theme**, **Advanced**, **About**. Match each category or destination icon between its entry button and its screen heading. Category rows turn white with dark text and icon while pressed. Within a category, use a trailing chevron for rows that navigate to another screen. Reuse the shared Back button, audio slider, transport controls and pane transitions. Back returns through the category hierarchy, and holding Back retains the shortcut to the player.
+- On Settings home, place the shortcut button to the right of the slider. Tapping it shows its active artwork and replaces the categories with **Rescan now**. Tapping it again, pressing Back or tapping outside dismisses the shortcut and restores the categories. **Rescan now** starts the same full-library scan as the Library action and opens the existing scan-status dialog. Closing the dialog after a shortcut scan returns to the categories.
+- **Library** contains **Rescan now** and **Manage**. Manage opens a screen with **View scan status** and **Manage folders**. View scan status displays the current scan status. Manage folders places **Add folder** and **Exclusions** above the **Added folders** list. Each folder has its own outlined card showing its name, location and three actions. **Remove** uses the existing removal confirmation, **Rescan** rescans that source, and **Permissions** opens the existing grant-access-again flow. Keep **Reset all (remove all libraries)** below the cards with its existing confirmation.
+- Manage folders retains its scroll position when returning from another Settings page. Overflowing folder names and locations can marquee while their card intersects the viewport, including partial visibility.
+- **Playback** contains the existing autoplay toggle. **Screen** contains **Show status bar**, **Hide 'Year' from main-player screen**, and **Disable buttons fade out in main player**, followed by a divider and **Change to right-hand drive (RHD)**. **Theme** links to the existing **Background**, **Clock**, and **Divider** screens. Preserve saved preferences, their defaults and the existing customization flows.
+- **Advanced** contains **Launcher mode**, its description, the Home status, **Open Home app options**, and the existing **Open app after boot** setting. Show a green check with “Clocarmus is default home” when Android reports Clocarmus as the default Home app. Otherwise show the × with “Clocarmus is not default home”, including when Launcher mode is enabled but another Home app is selected. **Open Home app options** invokes the existing Choose Home app action in either state. Refresh the status on return from Android and preserve the existing boot-option and pending-disable behavior.
+- **About** displays the app version and retains its existing destinations.
+
+Compared the Settings screens and category pressed states on `headunit_a6` (API 23). Navigation and rescan checks passed on `headunit_a6` and `headunit_a10` (API 29). On API 29, changing Android's default Home app refreshed the Advanced status on return, and the shortcut worked with right-hand drive enabled. Captures are in `build/visual-comparison/settings-categories/`. Physical head-unit validation remains pending.
+
 ### Empty App Drawer Dock and Unavailable App Placeholders
 
 Agreed 2026-12-10 · Implemented.
@@ -44,7 +75,7 @@ Validated on `headunit_a6` (API 23) with nine pins added through the UI and thre
 
 Agreed 2026-12-09 · Implemented.
 
-- In Settings → Display, place a toggle labeled **Hide 'Year' from main-player screen** directly below **Show status bar**. Default it to off for new and existing installations. Save the choice across app restarts.
+- In Settings → Screen, place a toggle labeled **Hide 'Year' from main-player screen** directly below **Show status bar**. Default it to off for new and existing installations. Save the choice across app restarts.
 - With the toggle off, show the track’s year beneath the album name. With it on, hide the entire Year line on the main player, including the “Unknown year” fallback.
 - Keep the artist and album at their current positions and preserve the existing long-press area for artist options. Other screens continue to display and use Year metadata as before.
 
@@ -99,7 +130,7 @@ Use `design/01-main-player.png` as the primary reference, the remaining screen m
 
 - Landscape-only, fixed 50/50 left/right division across supported landscape sizes. Full-screen by default; the opt-in status-bar setting applies during normal use, while splash/onboarding remain full-screen.
 - Left side: album artwork, title, artist, album, year directly below album, playback controls, progress, volume, shuffle, repeat, and Rewind 10 seconds. Browsing/settings replace left-side content.
-- Right side by default: persistent day, digital clock, and date during normal app use, including browsing/settings. Settings > Display > Change to right-hand drive (RHD) swaps the clock to the left and the player/browsers/settings/panels to the right, preserving the split and centered divider styles. Splash and onboarding follow their separate full-screen mockups.
+- Right side by default: persistent day, digital clock, and date during normal app use, including browsing/settings. Settings > Screen > Change to right-hand drive (RHD) swaps the clock to the left and the player/browsers/settings/panels to the right, preserving the split and centered divider styles. Splash and onboarding follow their separate full-screen mockups.
 - Retain previous, play/pause, and next controls across browsing/settings, as shown.
 - Keep the screen awake while the app UI is visible, even when paused; do not hold the display awake from the background.
 - Background choices: Solid colors Default (black), Indigo, Coffee, Grey, and Gradients Default, Modern, Law, Potion, Lava (updated reference 038). Preserve readable white controls/text. Embedded album-art backgrounds are specified below; arbitrary background images remain out of scope.
@@ -1478,6 +1509,7 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 - Verify long-press never launches an app, both grid copies and search use the same app options, Close/Back unwind one level, and blank-space taps do not dismiss. Pin/Unpin exits the popup/search flow to page one.
 - Verify native App info targets the selected app, successful external launches close the drawer to the clock, and failures retain the popup with an explanation and unchanged playback.
 - Verify automatic/manual refresh, visible loading, overlapping-request prevention, list/page reconciliation, and failure retention of previous apps and pins.
+- During uninstall, `ACTION_PACKAGE_REMOVED` refreshes the catalog and `ACTION_PACKAGE_FULLY_REMOVED` prunes the package's saved pins without requesting a second scan.
 - Leave search and app options open beyond the configured timeout; neither closes automatically. Return to the grid and verify a fresh timer, including nested flows and stale callback protection.
 
 ### Library and source management acceptance
@@ -1570,7 +1602,7 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 - Overview shows the three built-ins in fixed order, divider, alphabetical custom playlists, and the empty-custom-list message when appropriate; all rows scroll together. Both plus-button states match supplied SVGs, and no detail screen shows a plus button.
 - Create/rename trim names and reject blank, case-insensitive duplicate, and reserved names. Cancel leaves data unchanged. Create stays on the overview; rename preserves membership and stable identity.
 - Only custom playlists offer Rename/Remove. Remove requires confirmation and leaves audio files and the active queue intact, including when the deleted playlist supplied that queue.
-- Favorites sorts by most recent membership; removing a favorite does not delete its track. Custom-track removal affects only that playlist, new tracks append, duplicate membership is rejected, and drag reordering persists after Done.
+- Favorites sorts by most recent membership; removing a favorite does not delete its track. Custom-track removal affects only that playlist, new tracks append, duplicate membership is rejected, and each completed reorder drop persists. Done exits Reorder mode.
 - Import/play 51 distinct tracks to verify each recent list holds 50. Replay an older track to verify it moves to the top without duplication. Failed starts and paused restoration do not update Recently played; unchanged reconnects do not update Recently added.
 - Selecting a song snapshots displayed order, preserves shuffle, and arms the 15-second return. Subsequent recent-list updates, playlist edits, or deletion do not mutate that queue; editing cancels pending return.
 - Verify distinct empty messages, track subtitles/indicators, Back hierarchy and restored scroll positions, and unchanged clock/transport availability. Recently played uses the shared built-in layout; populated custom playlists use `015` and empty custom playlists use `016`.

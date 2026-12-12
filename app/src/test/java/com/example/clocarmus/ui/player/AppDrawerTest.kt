@@ -1,10 +1,13 @@
 package com.example.clocarmus.ui.player
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,6 +91,19 @@ class AppDrawerTest {
 
         assertEquals(listOf("package/first", "package/last"), catalog.pins)
         assertEquals(catalog.pins, catalog.pinWrites.tryReceive().getOrThrow())
+    }
+
+    @Test fun failedAndCancelledRefreshesKeepTheLastSnapshot() = runTest {
+        val catalog = DrawerCatalog()
+        catalog.refreshFrom { emptyList() }
+        val original = requireNotNull(catalog.snapshot)
+
+        for (failure in listOf(IllegalStateException("Discovery failed"), CancellationException())) {
+            val thrown = runCatching { catalog.refreshFrom { throw failure } }.exceptionOrNull()
+            assertEquals(failure.javaClass, thrown?.javaClass)
+            assertSame(original, catalog.snapshot)
+            assertFalse(catalog.refreshing)
+        }
     }
 
     @Test fun drawerTimeoutDoesNotArmSettingsReturnOrChangePlayerFade() = runTest {

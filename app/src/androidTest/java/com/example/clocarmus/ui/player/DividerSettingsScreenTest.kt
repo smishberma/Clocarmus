@@ -68,7 +68,9 @@ class DividerSettingsScreenTest : InstrumentationTestCase() {
             assertSelected("Color line")
             back()
             back()
-            awaitNode("Manual rescan")
+            awaitNode("Theme")
+            back()
+            awaitNode("SETTINGS")
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
 

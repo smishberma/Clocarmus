@@ -83,7 +83,7 @@ personal music. Recipients use their own key to sign rebuilt APKs.
 
 ## Phone test and diagnostics
 
-After a scan finishes, open Settings > Manage folders > Scan status and use
+After a scan finishes, open Settings > Library > Manage > View scan status and use
 **Copy scan diagnostics**. Build 13 retains the first pass that added tracks,
 the most recent pass that added tracks, and the latest completed scan separately.
 The export labels initial/latest-import/latest-scan reports and includes each

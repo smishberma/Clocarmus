@@ -30,6 +30,22 @@ without composing intermediate rows. All Tracks sorts and filters on Default whe
 the library or query changes, retaining the query with its displayed results for
 playback scope. Transport and navigation recompositions reuse those results.
 
+Clocarmus uses a left-to-right layout in every system locale. The seek bar starts
+under the elapsed-time label on the left and advances to the right. Arabic text
+retains its natural reading direction within labels. Album subtitles isolate the
+artist, year, and song count so Arabic names do not reorder the neighboring
+fields. English album and song counts keep the number before the noun.
+
+Queue and custom playlist Reorder mode use the same six-dot handle on the left.
+The current track keeps its playback indicator in Reorder mode. The lifted row
+stays under the grab point as the list scrolls, and neighboring rows slide when
+its center crosses their original midpoints. Edge auto-scroll runs while the
+finger is in an edge zone and the list can scroll in that direction. Releasing
+commits one move. Cancel restores the order from before that gesture, including
+any earlier drops. Queue moves use occurrence IDs and apply to the live playback
+sequence. Custom playlist moves update the saved playlist immediately and leave
+the active queue intact. Done exits Reorder mode.
+
 Browser validation on 2026-11-27: debug build, compatibility verification, lint
 (0 errors), Android test APK assembly and 235 JVM tests pass; the existing mixed
 duplicate scalability benchmark remains skipped. Three browser instrumentation
@@ -42,8 +58,11 @@ logs are under `build/visual-comparison/browser-performance/`. Physical head-uni
 timing remains unmeasured.
 
 Long-press Back still clears unfinished local work before saving browser state.
-Settings retains its outgoing Appearance page visually while saving its root page
-for the next entry.
+Settings retains its outgoing page visually while saving the Settings home
+for the next entry. Theme destinations return through Theme. Manage folders
+returns through Manage and Library. The Settings home shortcut closes on Back
+or an outside tap. A shortcut rescan opens the shared scan dialog and leaves
+the category list visible when the dialog closes.
 
 Holding the main player's artist, album or year area opens the current track
 artist's options directly, including from paused playback. The shortcut starts

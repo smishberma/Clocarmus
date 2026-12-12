@@ -43,6 +43,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -209,21 +210,25 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     var pendingPlaylistLibrary by remember { mutableStateOf<PlaylistLibrary?>(null) }
     val playlistWriteMutex = remember { kotlinx.coroutines.sync.Mutex() }
     val playlistLibrary = if (fixture) previewPlaylistLibrary else pendingPlaylistLibrary ?: librarySnapshot.playlists
-    val updatePlaylists: (PlaylistLibrary) -> Unit = { next ->
-        if (fixture) previewPlaylistLibrary = next
+    val editPlaylists: ((PlaylistLibrary) -> PlaylistLibrary) -> Unit = { edit ->
+        if (fixture) previewPlaylistLibrary = edit(previewPlaylistLibrary)
         else {
+            val next = edit(pendingPlaylistLibrary ?: librarySnapshot.playlists)
             pendingPlaylistLibrary = next
             // Acquire in UI command order; finish accepted writes across activity recreation.
             settingsScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     playlistWriteMutex.withLock {
-                        try { repository.editPlaylists { current -> next.copy(imported = current.imported) } }
+                        try { repository.editPlaylists(edit) }
                         catch (exception: Exception) { settingsError = exception.message ?: "Could not save playlists" }
-                        finally { if (pendingPlaylistLibrary == next) pendingPlaylistLibrary = null }
+                        finally { if (pendingPlaylistLibrary === next) pendingPlaylistLibrary = null }
                     }
                 }
             }
         }
+    }
+    val updatePlaylists: (PlaylistLibrary) -> Unit = { next ->
+        editPlaylists { current -> if (fixture) next else next.copy(imported = current.imported) }
     }
     val resetPending = remember { !referencePreview && com.example.clocarmus.ui.startup.loadOnboarding(context.getSharedPreferences("onboarding", 0)).resetPending }
     val playlistTracks = if (!fixture) librarySnapshot.tracks else remember { (demoTracks + demoLibraryTracks + genreReferenceTracks + playlistFixtureTracks + demoPlayerTrack + demoFolderTree.entries.mapNotNull { it.track }).distinctBy { it.id } }
@@ -547,6 +552,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             if (filterOpen) drawerOpen = false else homeNavigation.returnToPlayer()
         }
     }
+    val settingsShortcut = remember { SettingsShortcut(settingsPreview == "settings-shortcut") }
     var appearanceDropdown by remember { mutableStateOf<AppearanceDropdown?>(null) }
     val appearanceDropdownHost = remember { { next: AppearanceDropdown? -> appearanceDropdown = next } }
     CompositionLocalProvider(LocalTrackOptions provides trackOptionsEntry, LocalPlayerHome provides homeNavigation,
@@ -554,7 +560,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         LocalLibraryTracks provides if (fixture) demoBrowserTracks else playlistTracks) {
         Box(Modifier.fillMaxSize().background(
             if (settings.backgroundType == BackgroundType.ALBUM_ART) settings.solidBackground.color else settings.background.color
-        ).observePlayerTouches(inactivity, sliderPointers)
+        ).onGloballyPositioned { settingsShortcut.root = it }
+            .observeCompletedTaps(settingsShortcut.open, onTap = settingsShortcut::dismissOutside)
+            .observePlayerTouches(inactivity, sliderPointers)
             .observeBrowsingTouches(browsingReturn).observeBrowsingTouches(drawerTimeout).onPreviewKeyEvent { browsingReturn.interaction(); drawerTimeout.interaction(); false }) {
             settings.background.gradientAsset?.let { asset ->
                 Image(painterResource(asset), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
@@ -565,7 +573,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             }
             PlayerPaneLayout(settings.rightHandDrive,
                 if (appearanceDropdown != null) Modifier.clearAndSetSemantics {} else Modifier) {
-                BoxWithConstraints(Modifier.fillMaxHeight().observeDrawerMenuTaps(drawerMenuOpen, onlyUnconsumed = false) {
+                BoxWithConstraints(Modifier.fillMaxHeight().observeCompletedTaps(drawerMenuOpen) {
                     drawerMenuOpen = false
                 }) {
                     val grid = PlayerGrid(maxWidth.value, maxHeight.value)
@@ -587,7 +595,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             Box(Modifier.fillMaxSize()) {
                                 if (displayed.root == PlayerPaneRoot.QUEUE) {
                                     QueuePane(grid, queue, playlistTracks, playing, shuffle, queueScroll, browsingReturn,
-                                        interactive = optionsTarget == null && infoRequest == null, onBack = goBack,
+                                        interactive = displayed == paneDestination && overlayDestination == null, onBack = goBack,
                                         onSelect = { id ->
                                             val occurrence = queue.entries.firstOrNull { it.id == id }
                                             if (!fixture) playback!!.selectOccurrence(id)
@@ -620,7 +628,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                             }
                                         }
                                         if (destination.page == "settings") {
-                                            SettingsPane(grid, settings, updateSettings, goBack, settingsPreview, onLibrariesRemoved = {
+                                            SettingsPane(grid, settings, updateSettings, goBack, settingsShortcut, settingsPreview, onLibrariesRemoved = {
                                                 playing = false
                                                 position = 0f
                                                 queue = TrackQueue()
@@ -652,7 +660,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                                 reportSearch, goBack, navigate, selectTrack, playCollection)
                                         } else if (destination.page.startsWith("playlist-")) {
                                             PlaylistsPane(grid, destination.playlistId, playlistLibrary, playlistTracks, selectedTrackId, playing,
-                                                browsingReturn, updatePlaylists, goBack,
+                                                browsingReturn, updatePlaylists,
+                                                { playlist, id, target ->
+                                                    editPlaylists { it.movePlaylistTrack(playlist, id, target) }
+                                                }, goBack,
                                                 { navigate(BrowserDestination("playlist-detail", playlistId = it)) }, selectTrack,
                                                 reportEditing)
                                         } else if (destination.page.startsWith("album-")) {

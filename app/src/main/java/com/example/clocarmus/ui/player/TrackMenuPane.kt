@@ -2,7 +2,6 @@ package com.example.clocarmus.ui.player
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
@@ -138,7 +137,7 @@ internal fun BrowserPane(
     onLongClick: ((String) -> Unit)? = null,
     trackRows: Boolean = false,
     reordering: Boolean = false,
-    onMove: (String, Int) -> Unit = { _, _ -> },
+    onMove: (String, String) -> Unit = { _, _ -> },
     showScrollbar: Boolean = true,
     proportionalScrollbar: Boolean = false,
     folderRows: Boolean = false,
@@ -165,8 +164,6 @@ internal fun BrowserPane(
         searching = true
     }
 
-    val latestRows by rememberUpdatedState(rows)
-    val latestMove by rememberUpdatedState(onMove)
     val density = LocalDensity.current
     val rowHeight = with(density) { (126f * grid.scale).dp.roundToPx() }
     val compactHeight = with(density) { (98f * grid.scale).dp.roundToPx() }
@@ -177,74 +174,83 @@ internal fun BrowserPane(
             if (folderRows && rows[index].subtitle.isEmpty()) compactHeight else rowHeight
         }, gap)
     }
-    val rowHeightPx = (rowHeight + gap).toFloat()
-    LazyColumn(grid.place(if (showSearch) 53f else 42f, listTop, 827f, 700f), state = scroll) {
-        items(rows.size, key = { rows[it].id }) { index ->
-            val row = rows[index]
-            Column {
-                val title = row.title
-                val selected = row.id == selectedId
-                Box(Modifier.fillMaxWidth().height(((if (folderRows && row.subtitle.isEmpty()) 98f else 126f) * grid.scale).dp)
-                    .clip(RoundedCornerShape(((if (folderRows) 28f else 36f) * grid.scale).dp))
-                    .background(if (selected) Color.White else Color.Transparent)
-                    .semantics(mergeDescendants = true) {
-                        this.selected = selected
-                        if (selected && showPlayback && (!folderRows || row.audio)) stateDescription = if (playing) "Playing" else "Paused"
-                    }
-                    .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                        role = Role.Button, onLongClickLabel = if (trackRows || row.audio) "Track options" else null,
-                        onLongClick = if (reordering) null else onLongClick?.let { { it(row.id) } }
-                            ?: if (trackRows || row.audio) { { trackOptions.open(row.id) } } else null,
-                        onClick = { if (!reordering) onSelect(row.id) })) {
-                    val textColor = if (selected) Color.Black else Color.White
-                    row.rowIcon?.let { asset ->
-                        Image(painterResource(asset), null,
-                            Modifier.align(Alignment.CenterStart).padding(start = ((if (asset == R.drawable.folder_previous_folder) 27f else 36f) * grid.scale).dp)
-                                .size(((if (asset == R.drawable.folder_previous_folder) 60f else 48f) * grid.scale).dp), contentScale = ContentScale.Fit,
-                            colorFilter = ColorFilter.tint(if (selected) Color.Black else if (row.audio) Color(0xffaaaaaa) else Color.White))
-                    }
-                    Column(Modifier.fillMaxSize().padding(start = ((if (folderRows) folderTextInset else 32f) * grid.scale).dp,
-                        end = ((if (reordering || (selected && showPlayback && (!folderRows || row.audio))) 100f else 28f) * grid.scale).dp)) {
-                        PlayerLabel(title, Modifier.fillMaxWidth().height(((if (folderRows && row.subtitle.isEmpty()) 98f else 76f) * grid.scale).dp),
-                            (if (folderRows) 54f else 58f) * grid.scale, alignment = Alignment.CenterStart, color = textColor, marquee = true)
-                        if (row.subtitle.isNotEmpty()) PlayerLabel(row.subtitle,
-                            Modifier.fillMaxWidth().height((42f * grid.scale).dp),
-                            34f * grid.scale, alignment = Alignment.CenterStart, color = textColor, marquee = true)
-                    }
-                    if (reordering) Box(Modifier.align(Alignment.CenterEnd).width((100f * grid.scale).dp).fillMaxHeight()
-                        .semantics {
-                            contentDescription = "Reorder ${row.title}"
-                            customActions = listOf(
-                                CustomAccessibilityAction("Move up") { onMove(row.id, index - 1); true },
-                                CustomAccessibilityAction("Move down") { onMove(row.id, index + 1); true })
-                        }
-                        .pointerInput(row.id, rowHeightPx) {
-                            var distance = 0f
-                            detectDragGestures(onDragStart = { distance = 0f }, onDrag = { change, amount ->
-                                change.consume()
-                                distance += amount.y
-                                val steps = (distance / rowHeightPx).toInt()
-                                if (steps != 0) {
-                                    val current = latestRows.indexOfFirst { it.id == row.id }
-                                    latestMove(row.id, (current + steps).coerceIn(0, latestRows.lastIndex))
-                                    distance -= steps * rowHeightPx
-                                }
-                            })
-                        }) {
-                        PlayerLabel("≡", Modifier.fillMaxSize(), 58f * grid.scale, color = textColor)
-                    }
-                    if (!reordering && selected && showPlayback && (!folderRows || row.audio)) Image(painterResource(if (playing) R.drawable.track_play_indicator else R.drawable.player_pause),
-                        null, Modifier.align(Alignment.CenterEnd).padding(end = ((if (folderRows) 56f else 42f) * grid.scale).dp)
-                            .size(((if (folderRows) 44f else 48f) * grid.scale).dp), contentScale = ContentScale.Fit,
-                        colorFilter = if (playing) null else ColorFilter.tint(Color.Black))
+    val rowContent: @Composable (BrowserRow, Boolean, Boolean, (Int) -> Boolean) -> Unit =
+        { row, lifted, rowInteractive, moveBy ->
+            val title = row.title
+            val selected = row.id == selectedId
+            val showIndicator = selected && showPlayback && (!folderRows || row.audio)
+            Box(Modifier.fillMaxWidth().height(((if (folderRows && row.subtitle.isEmpty()) 98f else 126f) * grid.scale).dp)
+                .clip(RoundedCornerShape(((if (folderRows) 28f else 36f) * grid.scale).dp))
+                .background(if (selected) Color.White else if (lifted) Color(0xff333333) else Color.Transparent)
+                .semantics(mergeDescendants = true) {
+                    this.selected = selected
+                    if (showIndicator) stateDescription = if (playing) "Playing" else "Paused"
                 }
-                if (index != rows.lastIndex) Spacer(Modifier.height(((if (folderRows) folderRowGap else 14f) * grid.scale).dp))
+                .then(if (reordering) Modifier else Modifier.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
+                    role = Role.Button, onLongClickLabel = if (trackRows || row.audio) "Track options" else null,
+                    onLongClick = onLongClick?.let { { it(row.id) } }
+                        ?: if (trackRows || row.audio) { { trackOptions.open(row.id) } } else null,
+                    onClick = { onSelect(row.id) }))) {
+                val textColor = if (selected) Color.Black else Color.White
+                row.rowIcon?.let { asset ->
+                    Image(painterResource(asset), null,
+                        Modifier.align(Alignment.CenterStart).padding(start = ((if (asset == R.drawable.folder_previous_folder) 27f else 36f) * grid.scale).dp)
+                            .size(((if (asset == R.drawable.folder_previous_folder) 60f else 48f) * grid.scale).dp), contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(if (selected) Color.Black else if (row.audio) Color(0xffaaaaaa) else Color.White))
+                }
+                val textInset = when {
+                    reordering -> 130f
+                    folderRows -> folderTextInset
+                    else -> 32f
+                }
+                Column(Modifier.fillMaxSize().padding(start = (textInset * grid.scale).dp,
+                    end = ((if (showIndicator) 100f else 28f) * grid.scale).dp)) {
+                    PlayerLabel(title, Modifier.fillMaxWidth().height(((if (folderRows && row.subtitle.isEmpty()) 98f else 76f) * grid.scale).dp),
+                        (if (folderRows) 54f else 58f) * grid.scale, alignment = Alignment.CenterStart, color = textColor, marquee = true)
+                    if (row.subtitle.isNotEmpty()) PlayerLabel(row.subtitle,
+                        Modifier.fillMaxWidth().height((42f * grid.scale).dp),
+                        34f * grid.scale, alignment = Alignment.CenterStart, color = textColor, marquee = true)
+                }
+                if (reordering) TrackReorderHandle(grid, row.title, textColor, rowInteractive, moveBy)
+                if (showIndicator) Image(painterResource(if (playing) R.drawable.track_play_indicator else R.drawable.player_pause),
+                    null, Modifier.align(Alignment.CenterEnd).padding(end = ((if (folderRows) 56f else 42f) * grid.scale).dp)
+                        .size(((if (folderRows) 44f else 48f) * grid.scale).dp), contentScale = ContentScale.Fit,
+                    colorFilter = if (playing) null else ColorFilter.tint(Color.Black))
+            }
+        }
+    val listModifier = grid.place(if (showSearch) 53f else 42f, listTop, 827f, 700f)
+    if (reordering) {
+        val ids = remember(rows) { rows.map { it.id } }
+        ReorderableTrackList(
+            listModifier, grid, rows, ids, scroll, enabled = true,
+            trailingGap = false,
+            onMove = { original, id, target -> onMove(id, original[target]) },
+            scrollbar = { shown, enabled ->
+                if (showScrollbar) {
+                    val previewTitles = object : AbstractList<String>() {
+                        override val size get() = shown.size
+                        override fun get(index: Int) = shown[index].title
+                    }
+                    BrowserScrollbar(grid, scroll, geometry, viewport, previewTitles, searchName,
+                        proportionalScrollbar || !showSearch, scrollbarTop ?: (listTop + 16f), enabled)
+                }
+            },
+            rowContent = rowContent
+        )
+    } else {
+        LazyColumn(listModifier, state = scroll) {
+            items(rows.size, key = { rows[it].id }) { index ->
+                Column {
+                    rowContent(rows[index], false, true) { false }
+                    if (index != rows.lastIndex) Spacer(Modifier.height(((if (folderRows) folderRowGap else 14f) * grid.scale).dp))
+                }
             }
         }
     }
     if (titles.isEmpty() && emptyMessage.isNotEmpty()) PlayerLabel(emptyMessage, grid.place(83f, 312f, 760f, 88f), 46f * grid.scale,
         alignment = Alignment.CenterStart)
-    if (showScrollbar) BrowserScrollbar(grid, scroll, geometry, viewport, titles, searchName,
+    if (showScrollbar && !reordering) BrowserScrollbar(grid, scroll, geometry, viewport, titles, searchName,
         proportional = proportionalScrollbar || heading == "ALBUM TRACKS" || !showSearch,
         top = scrollbarTop ?: (listTop + if (showSearch) 19f else 16f))
 
@@ -256,13 +262,13 @@ internal fun BrowserPane(
 
 @Composable
 private fun BrowserScrollbar(grid: PlayerGrid, scroll: LazyListState, geometry: BrowserListGeometry,
-    viewport: Int, titles: List<String>, searchName: String, proportional: Boolean, top: Float) {
+    viewport: Int, titles: List<String>, searchName: String, proportional: Boolean, top: Float, enabled: Boolean = true) {
     val maximum = geometry.maximum(viewport)
     val pixels = geometry.pixels(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset).coerceIn(0, maximum)
     Scrollbar(grid, pixels, maximum, scroll.isScrollInProgress, { value ->
         val target = geometry.position(value.coerceIn(0, maximum))
         scroll.scrollToItem(target.index, target.offset)
-    }, titles, searchName, proportional, top, true)
+    }, titles, searchName, proportional, top, true, enabled)
 }
 
 private val ColorScrollRail = Color(0xff494949)
@@ -275,18 +281,18 @@ internal fun TrackScrollbar(grid: PlayerGrid, scroll: ScrollState, titles: List<
 
 @Composable
 internal fun QueueScrollbar(grid: PlayerGrid, scroll: LazyListState, rowPx: Float, viewportPx: Float,
-    titles: List<String>, showAlphabetIndicator: Boolean = true, label: String = "queue", top: Float = 294f) {
+    titles: List<String>, showAlphabetIndicator: Boolean = true, label: String = "queue", top: Float = 294f, enabled: Boolean = true) {
     val maximum = (titles.size * rowPx - viewportPx).roundToInt().coerceAtLeast(0)
     val pixels = (scroll.firstVisibleItemIndex * rowPx + scroll.firstVisibleItemScrollOffset).roundToInt().coerceAtMost(maximum)
     Scrollbar(grid, pixels, maximum, scroll.isScrollInProgress, { value ->
         scroll.scrollToItem((value / rowPx).toInt(), (value % rowPx).roundToInt())
-    }, titles, label, true, top, showAlphabetIndicator)
+    }, titles, label, true, top, showAlphabetIndicator, enabled)
 }
 
 @Composable
 private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boolean,
     scrollTo: suspend (Int) -> Unit, titles: List<String>, searchName: String,
-    proportional: Boolean, top: Float, showAlphabetIndicator: Boolean) {
+    proportional: Boolean, top: Float, showAlphabetIndicator: Boolean, enabled: Boolean = true) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val railHeight = 708f * grid.scale
@@ -301,6 +307,7 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
     val currentFraction by rememberUpdatedState(fraction)
     val currentMax by rememberUpdatedState(maximum)
     val scrollable = maximum > 0
+    val canScroll = scrollable && enabled
     val jump: (Float) -> Unit = { value ->
         scope.launch { scrollTo((value.coerceIn(0f, 1f) * maximum).roundToInt()) }
     }
@@ -311,10 +318,10 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
             contentDescription = "$searchName scrollbar"
             if (showAlphabetIndicator) stateDescription = fastScrollLetter(titles, fraction)
             progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-            setProgress { if (scrollable) { jump(it); true } else false }
+            setProgress { if (canScroll) { jump(it); true } else false }
         }
-        .pointerInput(travelPx, scrollable) {
-            if (!scrollable) return@pointerInput
+        .pointerInput(travelPx, canScroll) {
+            if (!canScroll) return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val pillTop = currentFraction * travelPx

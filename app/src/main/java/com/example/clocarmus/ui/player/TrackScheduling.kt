@@ -173,12 +173,12 @@ internal fun TrackQueue.excludingTracks(excluded: Set<String>, available: (Strin
 internal data class QueueCompletion(val queue: TrackQueue, val playing: Boolean)
 
 /** Constant-space preview for virtualized rows; only a drop commits a new queue list. */
-internal fun queuePreview(entries: List<QueueOccurrence>, from: Int, to: Int): List<QueueOccurrence> {
-    if (from !in entries.indices) return entries
+internal fun <T> movedRowPreview(entries: List<T>, from: Int, to: Int): List<T> {
+    if (from !in entries.indices || from == to) return entries
     val target = to.coerceIn(entries.indices)
-    return object : AbstractList<QueueOccurrence>() {
+    return object : AbstractList<T>() {
         override val size get() = entries.size
-        override fun get(index: Int): QueueOccurrence = entries[when {
+        override fun get(index: Int): T = entries[when {
             index == target -> from
             from < target && index in from until target -> index + 1
             from > target && index in (target + 1)..from -> index - 1
