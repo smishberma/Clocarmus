@@ -38,8 +38,10 @@ internal fun AlbumsPane(
     LaunchedEffect(query) { if (previousQuery != query) scroll.scrollToItem(0); previousQuery = query }
     val tracksPage = destination.page == "album-tracks"
     val tracks = album?.tracks.orEmpty().filter { it.title.contains(query, true) }
-    val rows = if (tracksPage) tracks.map(::albumTrackRow) else albums
-        .filter { it.identity.title.contains(query, true) }.map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }
+    val rows = if (tracksPage) tracks.map(::albumTrackRow) else remember(albums, query) {
+        albums.filter { it.identity.title.contains(query, true) }
+            .map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }
+    }
     BrowserPane(grid, rows, if (tracksPage) selectedTrackId else selectedAlbum, playing, scroll, query,
         { query = it }, onSearchVisibilityChanged, { inactivity.cancel() }, onBack,
         onSelect = { id ->

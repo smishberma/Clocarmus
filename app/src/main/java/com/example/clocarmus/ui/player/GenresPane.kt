@@ -64,7 +64,7 @@ internal fun GenresPane(
     val tracks = (if (preview == "genre-tracks") genreReferenceTracks else genre?.tracks.orEmpty())
         .filter { it.title.contains(query, true) }
     val artists = groupArtists(genre?.tracks.orEmpty())
-    val albums = genreAlbums(libraryTracks, genre?.tracks.orEmpty())
+    val albums = remember(libraryTracks, genre) { genreAlbums(libraryTracks, genre?.tracks.orEmpty()) }
     val rows = when (page) {
         "genre-list" -> if (preview == "genres") listOf("Acoustic" to 4, "African" to 6, "Alternative Rock" to 9,
             "Classical" to 4, "Folk" to 2).map { (title, count) -> BrowserRow(genreKey(title), title, "$count Tracks") }
@@ -72,9 +72,12 @@ internal fun GenresPane(
         "genre-artists" -> if (preview == "genre-artists") listOf("Pebble" to 1, "Quartz" to 1, "Ripple" to 1,
             "Saffron" to 2, "Summit" to 3).map { (title, count) -> BrowserRow(title, title, albumCountLabel(count)) }
             else artists.map { BrowserRow(it.name, it.name, albumCountLabel(it.distinctAlbumCount)) }
-        "genre-albums" -> if (preview == "genre-albums") groupAlbums(demoAlbumTracks).filter { it.identity.title in listOf("Pebble", "Quartz", "Ripple", "Saffron", "Summit") }
-            .map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }
-            else albums.map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }
+        "genre-albums" -> remember(preview, albums) {
+            val displayedAlbums = if (preview == "genre-albums") groupAlbums(demoAlbumTracks)
+                .filter { it.identity.title in listOf("Pebble", "Quartz", "Ripple", "Saffron", "Summit") }
+            else albums
+            displayedAlbums.map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }
+        }
         else -> tracks.map { BrowserRow(it.id, it.title, "${it.artist} - ${it.album}") }
     }.filter { it.title.contains(query, true) }
     BrowserPane(grid, rows, if (page == "genre-tracks") selectedTrackId else selected, playing,

@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
+import kotlinx.coroutines.flow.first
+
+internal val LocalReorderFrameObserver = compositionLocalOf<(() -> Unit)?> { null }
 
 /** Each threshold is the original midpoint of the row being displaced. */
 internal fun reorderTarget(from: Int, centerDelta: Float, pitch: Int, lastIndex: Int): Int =
@@ -70,6 +73,7 @@ internal fun <T> ReorderableTrackList(
     val shadow = with(density) { (12f * grid.scale).dp.toPx() }
     val latestIds by rememberUpdatedState(ids)
     val latestMove by rememberUpdatedState(onMove)
+    val onAutoScrollFrameRequest = LocalReorderFrameObserver.current
     var drag by remember(scroll, rowPx, pitch) { mutableStateOf<TrackDrag?>(null) }
     val active = drag?.takeIf { enabled && (it.settling || it.ids == ids) }
     val preview = active?.takeIf { !it.settling }
@@ -110,19 +114,33 @@ internal fun <T> ReorderableTrackList(
     LaunchedEffect(preview) {
         if (preview == null) return@LaunchedEffect
         scroll.stopScroll()
-        var previousFrame = withFrameNanos { it }
-        while (drag === preview && !preview.settling && preview.ids == latestIds) {
-            val frame = withFrameNanos { it }
-            val elapsedSeconds = ((frame - previousFrame) / 1_000_000_000f).coerceAtMost(0.05f)
-            previousFrame = frame
-            val edge = pitch * 0.75f
+        val edge = pitch * 0.75f
+        fun isDragging() = drag === preview && !preview.settling && preview.ids == latestIds
+        fun edgeSpeed(): Float {
+            val finger = preview.fingerY
             val bottom = scroll.layoutInfo.viewportEndOffset
-            val speed = when {
-                preview.fingerY < edge -> -((edge - preview.fingerY) / edge).coerceIn(0f, 1f)
-                preview.fingerY > bottom - edge -> ((preview.fingerY - (bottom - edge)) / edge).coerceIn(0f, 1f)
+            return when {
+                finger < edge -> if (scroll.canScrollBackward) -((edge - finger) / edge).coerceIn(0f, 1f) else 0f
+                finger > bottom - edge -> if (scroll.canScrollForward) ((finger - (bottom - edge)) / edge).coerceIn(0f, 1f) else 0f
                 else -> 0f
             }
-            if (speed != 0f && scroll.scrollBy(speed * pitch * 9f * elapsedSeconds) != 0f) {
+        }
+        var previousFrame: Long? = null
+        while (isDragging()) {
+            if (edgeSpeed() == 0f) {
+                previousFrame = null
+                snapshotFlow { !isDragging() || edgeSpeed() != 0f }.first { it }
+                continue
+            }
+            onAutoScrollFrameRequest?.invoke()
+            val frame = withFrameNanos { it }
+            if (!isDragging()) break
+            val speed = edgeSpeed()
+            val previous = previousFrame
+            previousFrame = frame.takeIf { speed != 0f }
+            if (previous == null || speed == 0f) continue
+            val elapsedSeconds = ((frame - previous) / 1_000_000_000f).coerceAtMost(0.05f)
+            if (scroll.scrollBy(speed * pitch * 9f * elapsedSeconds) != 0f) {
                 updateTarget(preview)
             }
         }

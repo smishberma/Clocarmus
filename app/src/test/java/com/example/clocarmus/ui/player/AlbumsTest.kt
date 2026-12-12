@@ -27,6 +27,12 @@ class AlbumsTest {
         assertEquals("\u2068انغام - موقع دندنها\u2069 - \u20662003\u2069 - \u20661 song\u2069", subtitle)
     }
 
+    @Test fun mixedScriptArtistKeepsExactSubtitleWithUnknownYearAndMultipleSongs() {
+        val track = TrackMenuEntry("Song", "Angham - أنغام", "Album", year = " ")
+        val album = groupAlbums(listOf(track, track.copy(id = "another", year = null))).single()
+        assertEquals("\u2068Angham - أنغام\u2069 - \u2066Unknown year\u2069 - \u20662 songs\u2069", album.subtitle)
+    }
+
     @Test fun numericDiscAndTrackOrderPutsUnnumberedLastAndBreaksTies() {
         fun track(id: String, disc: Int?, number: Int?, title: String = id) =
             TrackMenuEntry(title, "A", "B", id = id, discNumber = disc, trackNumber = number)

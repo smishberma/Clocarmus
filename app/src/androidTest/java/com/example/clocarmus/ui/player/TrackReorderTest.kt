@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,7 +32,8 @@ class TrackReorderTest : InstrumentationTestCase() {
         val playing = mutableStateOf(false)
         val drops = AtomicInteger()
         val scroll = LazyListState()
-        withPane { grid, inactivity ->
+        val frameRequests = AtomicInteger()
+        withPane(frameRequests) { grid, inactivity ->
             QueuePane(grid, queue.value, tracks(initial.entries.map { it.trackId }.distinct()), playing.value, true,
                 scroll, inactivity, true, {}, {}, {}, { original, id, target ->
                     drops.incrementAndGet()
@@ -49,10 +51,12 @@ class TrackReorderTest : InstrumentationTestCase() {
             assertEquals(2, slot(b))
             touch.move(y + pitch * 1.2f)
             await("B shifted up") { slot(b) == 1 }
+            assertNoAutoScrollFrames(frameRequests)
             assertEquals(initial, queue.value)
             touch.move(y + pitch * 0.7f)
             await("B returned to its slot") { slot(b) == 2 }
             touch.move(y + pitch * 2.2f)
+            assertNoAutoScrollFrames(frameRequests)
             instrumentation.runOnMainSync {
                 queue.value = queue.value.select(initial.entries.last().id)
                 playing.value = true
@@ -71,10 +75,66 @@ class TrackReorderTest : InstrumentationTestCase() {
             val cancelled = Touch(x, cancelY)
             cancelled.move(cancelY + pitch * 1.4f)
             await("Cancellation preview moved B") { slot(b) == 0 }
+            assertNoAutoScrollFrames(frameRequests)
             cancelled.end(cancel = true)
             await("Cancellation restored B") { slot(b) == 1 }
             assertEquals(1, drops.get())
             assertEquals(expected, queue.value.entries)
+        }
+    }
+
+    fun testQueueAutoScrollSuspendsInCenterAndAtHardBoundary() {
+        val ids = List(24) { "Queue track $it" }
+        val initial = TrackQueue.fromTracks(ids, ids.first())
+        val queue = mutableStateOf(initial)
+        val scroll = LazyListState()
+        val frameRequests = AtomicInteger()
+        val drops = AtomicInteger()
+        withPane(frameRequests) { grid, inactivity ->
+            QueuePane(grid, queue.value, tracks(ids), false, true, scroll, inactivity, true, {}, {}, {},
+                { original, id, target ->
+                    queue.value = queue.value.reorder(original, id, target)
+                    drops.incrementAndGet()
+                })
+        }.use { pane ->
+            val start = awaitBounds(ids.first()).exactCenterY()
+            val drag = Touch(pane.x(116), start)
+            val center = pane.y(600)
+            val edge = pane.y(998)
+            drag.move(center)
+            await("Center drag preview moved the neighbor") {
+                scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key == initial.entries[1].id }?.index == 0
+            }
+            assertNoAutoScrollFrames(frameRequests)
+            assertEquals(0, scroll.firstVisibleItemIndex)
+
+            drag.move(edge)
+            await("Entering the edge started auto-scroll") { scroll.firstVisibleItemIndex >= 2 }
+            val firstIndex = scroll.firstVisibleItemIndex
+            await("Held edge kept scrolling") { scroll.firstVisibleItemIndex > firstIndex }
+            assertTrue(frameRequests.get() > 0)
+
+            drag.move(center)
+            assertNoAutoScrollFrames(frameRequests)
+            assertTrue(scroll.canScrollForward)
+            drag.move(edge)
+            await("Held edge reached the hard boundary") { !scroll.canScrollForward }
+            assertNoAutoScrollFrames(frameRequests)
+
+            val atBoundary = frameRequests.get()
+            instrumentation.runOnMainSync {
+                scroll.requestScrollToItem(scroll.firstVisibleItemIndex - 2)
+            }
+            await("The held edge resumed when the viewport could scroll again") {
+                frameRequests.get() > atBoundary && !scroll.canScrollForward
+            }
+            assertNoAutoScrollFrames(frameRequests)
+            assertEquals(initial, queue.value)
+            drag.end()
+            await("Drop committed while auto-scroll was suspended") { drops.get() == 1 }
+            val moved = queue.value.entries
+            assertTrue(moved.indexOf(initial.entries.first()) >= ids.lastIndex - 1)
+            assertEquals(initial.entries.drop(1), moved.filterNot { it.id == initial.entries.first().id })
         }
     }
 
@@ -83,7 +143,8 @@ class TrackReorderTest : InstrumentationTestCase() {
         val playlist = SavedPlaylist("test", "Test playlist", ids)
         val library = mutableStateOf(PlaylistLibrary(custom = listOf(playlist)))
         val drops = AtomicInteger()
-        withPane { grid, inactivity ->
+        val frameRequests = AtomicInteger()
+        withPane(frameRequests) { grid, inactivity ->
             PlaylistsPane(grid, playlist.id, library.value, tracks(ids), ids.first(), true, inactivity,
                 { library.value = it },
                 { id, track, target ->
@@ -107,8 +168,12 @@ class TrackReorderTest : InstrumentationTestCase() {
             SystemClock.sleep(40)
             drag.move(lifted)
             await("Play indicator follows the lifted track") { pane.hasPlayIndicator(lifted) }
+            assertNoAutoScrollFrames(frameRequests)
             drag.move(pane.y(998))
+            await("Stationary edge requested frames") { frameRequests.get() > 1 }
             await { bounds("Track 16") != null }
+            drag.move(pane.y(650))
+            assertNoAutoScrollFrames(frameRequests)
             assertEquals(ids, library.value.trackIds(playlist.id))
             drag.end()
             await { drops.get() == 1 }
@@ -119,6 +184,14 @@ class TrackReorderTest : InstrumentationTestCase() {
             await { findNode("Done") == null }
             assertEquals(moved, library.value.trackIds(playlist.id))
         }
+    }
+
+    private fun assertNoAutoScrollFrames(frameRequests: AtomicInteger) {
+        // Let input resampling and any frame already requested settle before counting.
+        SystemClock.sleep(150)
+        val before = frameRequests.get()
+        SystemClock.sleep(300)
+        assertEquals("Auto-scroll requested frames during a settled hold", before, frameRequests.get())
     }
 
     private fun tracks(ids: List<String>) = ids.map { TrackMenuEntry(it, "Artist", "Album") }
@@ -160,7 +233,10 @@ class TrackReorderTest : InstrumentationTestCase() {
         override fun close() = instrumentation.runOnMainSync { activity.finish() }
     }
 
-    private fun withPane(content: @Composable (PlayerGrid, BrowsingReturnInactivity) -> Unit): Pane {
+    private fun withPane(
+        frameRequests: AtomicInteger,
+        content: @Composable (PlayerGrid, BrowsingReturnInactivity) -> Unit
+    ): Pane {
         val activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -173,7 +249,10 @@ class TrackReorderTest : InstrumentationTestCase() {
                 val scope = rememberCoroutineScope()
                 val inactivity = remember { BrowsingReturnInactivity(scope) {} }
                 BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-                    content(PlayerGrid(maxWidth.value / 2f, maxHeight.value), inactivity)
+                    val grid = PlayerGrid(maxWidth.value / 2f, maxHeight.value)
+                    CompositionLocalProvider(LocalReorderFrameObserver provides { frameRequests.incrementAndGet() }) {
+                        content(grid, inactivity)
+                    }
                 }
             }
             view = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)

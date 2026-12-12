@@ -39,11 +39,12 @@ fields. English album and song counts keep the number before the noun.
 Queue and custom playlist Reorder mode use the same six-dot handle on the left.
 The current track keeps its playback indicator in Reorder mode. The lifted row
 stays under the grab point as the list scrolls, and neighboring rows slide when
-its center crosses their original midpoints. Releasing commits one move. Cancel
-restores the order from before that gesture, including any earlier drops. Queue
-moves use occurrence IDs and apply to the live playback sequence. Custom playlist
-moves update the saved playlist immediately and leave the active queue intact.
-Done exits Reorder mode.
+its center crosses their original midpoints. Edge auto-scroll runs while the
+finger is in an edge zone and the list can scroll in that direction. Releasing
+commits one move. Cancel restores the order from before that gesture, including
+any earlier drops. Queue moves use occurrence IDs and apply to the live playback
+sequence. Custom playlist moves update the saved playlist immediately and leave
+the active queue intact. Done exits Reorder mode.
 
 Browser validation on 2026-11-27: debug build, compatibility verification, lint
 (0 errors), Android test APK assembly and 235 JVM tests pass; the existing mixed
