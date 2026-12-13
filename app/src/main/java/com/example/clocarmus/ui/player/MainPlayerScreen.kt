@@ -329,13 +329,21 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             playlistTracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         }
     }
-    val trackResults by produceState<TrackBrowserResults?>(null, allTracks, trackQuery) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            TrackBrowserResults(allTracks.filter { it.title.contains(trackQuery, ignoreCase = true) }, trackQuery)
+    val trackResults = if (trackQuery.isBlank()) remember(allTracks) { TrackBrowserResults(allTracks, "") } else {
+        val filteredResults by produceState<TrackBrowserResults?>(null, allTracks, trackQuery) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                TrackBrowserResults(
+                    allTracks.filter { it.title.contains(trackQuery, ignoreCase = true) },
+                    trackQuery
+                )
+            }
         }
+        filteredResults
     }
     val visibleTracks = remember(trackResults, librarySnapshot.filteredOutIds) {
-        trackResults?.tracks.orEmpty().filterNot { it.id in librarySnapshot.filteredOutIds }
+        val tracks = trackResults?.tracks.orEmpty()
+        val excludedIds = librarySnapshot.filteredOutIds
+        if (excludedIds.isEmpty()) tracks else tracks.filterNot { it.id in excludedIds }
     }
     var previousTrackQuery by rememberSaveable { mutableStateOf(trackQuery) }
     LaunchedEffect(trackResults?.query) {

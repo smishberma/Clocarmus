@@ -77,7 +77,9 @@ internal fun FoldersPane(
         folderRows = true, folderTextInset = if (directory == null) 115f else 130f,
         folderRowGap = if (directory == null) 42f else 44f, scrollbarTop = 312f,
         listTop = if (directory == null) 284f else 303f,
-        emptyMessage = "", showScrollbar = directory == null || scroll.canScrollForward || scroll.canScrollBackward)
+        cancelSearchTop = if (directory == null) 244f else 296f,
+        emptyMessage = if (query.isNotBlank()) "No matching folders or audio files" else "",
+        showScrollbar = directory == null || scroll.canScrollForward || scroll.canScrollBackward)
     Row(grid.place(60f, 161f, 880f, 48f), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.folder_folder_icon), null, Modifier.size((44f * grid.scale).dp))
@@ -88,8 +90,8 @@ internal fun FoldersPane(
         PlayerLabel(entry.name.uppercase(Locale.ROOT), grid.place(60f, 222f, 880f, 54f),
             40f * grid.scale, bold = true, marquee = true)
     }
-    if (contents.isEmpty()) PlayerLabel(if (query.isNotEmpty()) "No matching folders or audio files" else "No folders or audio files",
-        grid.place(83f, if (directory != null && query.isEmpty()) 455f else 312f, 760f, 130f),
+    if (contents.isEmpty() && query.isBlank()) PlayerLabel("No folders or audio files",
+        grid.place(83f, if (directory != null) 455f else 312f, 760f, 130f),
         40f * grid.scale)
     reconnect?.let { name -> AlertDialog(onDismissRequest = { reconnect = null },
         title = { Text("Source unavailable") }, text = { Text("Reconnect $name to browse its folders and audio files.") },

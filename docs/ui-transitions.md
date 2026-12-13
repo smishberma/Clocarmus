@@ -29,6 +29,10 @@ gaps, including the shorter folder rows, so dragging can jump across a large lis
 without composing intermediate rows. All Tracks sorts and filters on Default when
 the library or query changes, retaining the query with its displayed results for
 playback scope. Transport and navigation recompositions reuse those results.
+When an applied query is nonblank, the shared browser shows Cancel search below
+the title, even if the result set is empty or includes every item. Draft edits
+affect the list only when submitted. The pill and the dialog's Show all action
+both clear the current destination's query and restore its full collection.
 
 Clocarmus uses a left-to-right layout in every system locale. The seek bar starts
 under the elapsed-time label on the left and advances to the right. Arabic text
@@ -44,7 +48,8 @@ finger is in an edge zone and the list can scroll in that direction. Releasing
 commits one move. Cancel restores the order from before that gesture, including
 any earlier drops. Queue moves use occurrence IDs and apply to the live playback
 sequence. Custom playlist moves update the saved playlist immediately and leave
-the active queue intact. Done exits Reorder mode.
+the active queue intact. The centered Done pill above the playlist tracks exits
+Reorder mode.
 
 Browser validation on 2026-11-27: debug build, compatibility verification, lint
 (0 errors), Android test APK assembly and 235 JVM tests pass; the existing mixed

@@ -16,6 +16,20 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Cancel Search on Filtered Browser Screens
+
+Agreed 2026-12-13 · Implemented.
+
+- On every browser screen that uses the **Show all** search dialog, show a **Cancel search** pill whenever a nonblank query has been applied. This includes searches with zero matches and searches where every item matches. Typing a draft only affects the pill once the user applies the search.
+- Center the pill with its circled × below the screen title and above the results or empty message. Use the mockup for this control and retain the existing shared screen elements. See the [Cancel search reference](design/screens/search-screen/search-cancel-search.png).
+- Tapping the pill immediately performs the existing **Show all** action on the current screen. Clear the query, restore the full list within the current collection, and hide the pill in the same interaction. The Search icon and the dialog’s **Show all** action remain available.
+- While pressed, the pill turns white with a black label and circled ×.
+
+Compared the All Tracks pill with the mockup on `headunit_a6` (API 23).
+Browser checks covered dismissed drafts, zero matches, all items matching,
+and clearing a nested search while retaining the parent query. Captures and
+test logs are in `build/visual-comparison/cancel-search/`.
+
 ### Animated Drag Reordering in Queue and Custom Playlists
 
 Agreed 2026-12-11 · Implemented.
@@ -24,7 +38,7 @@ Agreed 2026-12-11 · Implemented.
 - When the dragged row’s center crosses a neighboring row’s midpoint, slide that neighbor smoothly into the vacated space. Reverse the movement when the user drags back across the midpoint. Holding the row near either edge of the list scrolls toward that edge, allowing a move across several screens in one gesture.
 - Preview the order during the drag. On release, settle the row into the gap, remove the shadow and apply the move once. Cancelling discards only the current preview. Preserve earlier drops and any intervening playback changes.
 - A Queue drop updates the playback sequence using the exact dragged occurrence, including when a track appears more than once. Preserve the current occurrence, playback position, playing or paused state and existing shuffle and scheduling rules.
-- A custom playlist drop saves its order immediately. **Done** exits Reorder mode. Editing the playlist preserves any active playback queue created from it.
+- A custom playlist drop saves its order immediately. **Done** exits Reorder mode. It uses the same centered pill as **Cancel search**, below the playlist name and above the tracks, with the [circled check icon](design/assets/playlists-screen/done-icon.svg). Editing the playlist preserves any active playback queue created from it.
 
 Compared the Queue and custom playlist screens on `headunit_a6` (API 23), including
 the lifted playback highlight and settled order. Emulator checks on API 23 and
@@ -257,6 +271,7 @@ Agreed on 2026-11-29. The [Menu redesign](#menu-screen-redesign-and-app-wide-bac
 #### Paged menu
 
 - Page one contains All Tracks, Artists, Albums, Playlists, Genres, and Years. Years occupies the bottom-right slot and Folders occupies the top-left slot on page two, following the 2026-12-03 swap.
+- The Years calendar uses the shared orange pressed color, like the other Menu category icons.
 - Add two paging dots beneath the icon area. Support horizontal swipes and tapping either dot, highlight the active page, and stop at the first/last page without wrapping.
 - Only the icon-page area moves. Settings stays fixed beside the volume slider and is accessible on both pages. Reuse shared Back, volume, clock, transport, transitions, fixed split, and RHD placement.
 - Opening Menu anew from the main player starts on page one. Returning from a menu destination restores its originating page. Paging does not start playback or arm browsing return.

@@ -1,5 +1,6 @@
 package com.example.clocarmus.ui.player
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -21,8 +23,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -111,6 +115,37 @@ internal fun BrowserSearchButton(grid: PlayerGrid, label: String, onClick: () ->
     }
 }
 
+private const val BROWSER_ACTION_PILL_HEIGHT = 80f
+private const val BROWSER_ACTION_PILL_SUBTITLE_TOP = 312f
+// At the 720px reference display height, 17 grid units round to 10px per side.
+private const val DONE_PILL_WIDTH = 264f
+private val InvertedPillIconColors = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    -1f, 0f, 0f, 0f, 255f,
+    0f, -1f, 0f, 0f, 255f,
+    0f, 0f, -1f, 0f, 255f,
+    0f, 0f, 0f, 1f, 0f
+)))
+
+@Composable
+private fun BrowserActionPill(grid: PlayerGrid, top: Float, label: String, onClick: () -> Unit,
+    width: Float = 298f,
+    icon: @Composable (Modifier, Boolean) -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        grid.place(500f - width / 2f, top, width, BROWSER_ACTION_PILL_HEIGHT)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (pressed) Color.White else Color(0xff494949))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon(Modifier.size((28f * grid.scale).dp), pressed)
+        Spacer(Modifier.width((24f * grid.scale).dp))
+        PlayerLabel(label, Modifier, 30f * grid.scale, color = if (pressed) Color.Black else Color.White)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BrowserPane(
@@ -136,7 +171,7 @@ internal fun BrowserPane(
     emptyMessage: String = "No matching $searchName",
     onLongClick: ((String) -> Unit)? = null,
     trackRows: Boolean = false,
-    reordering: Boolean = false,
+    onDoneReordering: (() -> Unit)? = null,
     onMove: (String, String) -> Unit = { _, _ -> },
     showScrollbar: Boolean = true,
     proportionalScrollbar: Boolean = false,
@@ -144,7 +179,8 @@ internal fun BrowserPane(
     folderTextInset: Float = 130f,
     folderRowGap: Float = 42f,
     scrollbarTop: Float? = null,
-    listTop: Float = if (showSearch) 293f else 303f
+    listTop: Float = if (showSearch) 293f else 303f,
+    cancelSearchTop: Float = if (subtitle == null) 244f else BROWSER_ACTION_PILL_SUBTITLE_TOP
 ) {
     val trackOptions = LocalTrackOptions.current
     val titles = remember(rows) { object : AbstractList<String>() {
@@ -153,6 +189,21 @@ internal fun BrowserPane(
     } }
     var searching by remember { mutableStateOf(searchInitiallyOpen) }
     var draft by remember { mutableStateOf(query) }
+    fun showAll() {
+        onSearchEdited()
+        onQuery("")
+        searching = false
+    }
+    val searchApplied = showSearch && query.isNotBlank()
+    val reordering = onDoneReordering != null
+    val actionPillTop = when {
+        reordering -> BROWSER_ACTION_PILL_SUBTITLE_TOP
+        searchApplied -> cancelSearchTop
+        else -> null
+    }
+    val listOffset = if (actionPillTop == null) 0f else
+        (actionPillTop + BROWSER_ACTION_PILL_HEIGHT + 14f - listTop).coerceAtLeast(0f)
+    val listHeight = 700f - listOffset
     DisposableEffect(searching) {
         onSearchVisibilityChanged(searching)
         onDispose { onSearchVisibilityChanged(false) }
@@ -163,12 +214,31 @@ internal fun BrowserPane(
         draft = query
         searching = true
     }
+    if (actionPillTop != null) {
+        if (onDoneReordering != null) {
+            BrowserActionPill(grid, actionPillTop, "Done", onDoneReordering, width = DONE_PILL_WIDTH) { modifier, pressed ->
+                Image(painterResource(R.drawable.done_icon), null, modifier,
+                    colorFilter = if (pressed) InvertedPillIconColors else null)
+            }
+        } else {
+            BrowserActionPill(grid, actionPillTop, "Cancel search", ::showAll) { modifier, pressed ->
+                Canvas(modifier) {
+                    drawCircle(if (pressed) Color.Black else Color.White)
+                    val cross = if (pressed) Color.White else Color.Black
+                    val arm = size.minDimension / 6f
+                    val stroke = size.minDimension / 10f
+                    drawLine(cross, center - Offset(arm, arm), center + Offset(arm, arm), stroke)
+                    drawLine(cross, center - Offset(arm, -arm), center + Offset(arm, -arm), stroke)
+                }
+            }
+        }
+    }
 
     val density = LocalDensity.current
     val rowHeight = with(density) { (126f * grid.scale).dp.roundToPx() }
     val compactHeight = with(density) { (98f * grid.scale).dp.roundToPx() }
     val gap = with(density) { ((if (folderRows) folderRowGap else 14f) * grid.scale).dp.roundToPx() }
-    val viewport = with(density) { (700f * grid.scale).dp.roundToPx() }
+    val viewport = with(density) { (listHeight * grid.scale).dp.roundToPx() }
     val geometry = remember(rows, folderRows, rowHeight, compactHeight, gap) {
         BrowserListGeometry(IntArray(rows.size) { index ->
             if (folderRows && rows[index].subtitle.isEmpty()) compactHeight else rowHeight
@@ -219,7 +289,9 @@ internal fun BrowserPane(
                     colorFilter = if (playing) null else ColorFilter.tint(Color.Black))
             }
         }
-    val listModifier = grid.place(if (showSearch) 53f else 42f, listTop, 827f, 700f)
+    val listModifier = grid.place(if (showSearch) 53f else 42f, listTop + listOffset, 827f, listHeight)
+    val railTop = (scrollbarTop ?: (listTop + if (showSearch) 19f else 16f)) + listOffset
+    val railHeight = 708f - listOffset
     if (reordering) {
         val ids = remember(rows) { rows.map { it.id } }
         ReorderableTrackList(
@@ -233,7 +305,7 @@ internal fun BrowserPane(
                         override fun get(index: Int) = shown[index].title
                     }
                     BrowserScrollbar(grid, scroll, geometry, viewport, previewTitles, searchName,
-                        proportionalScrollbar || !showSearch, scrollbarTop ?: (listTop + 16f), enabled)
+                        proportionalScrollbar || !showSearch, railTop, enabled, railHeight)
                 }
             },
             rowContent = rowContent
@@ -248,27 +320,28 @@ internal fun BrowserPane(
             }
         }
     }
-    if (titles.isEmpty() && emptyMessage.isNotEmpty()) PlayerLabel(emptyMessage, grid.place(83f, 312f, 760f, 88f), 46f * grid.scale,
+    if (titles.isEmpty() && emptyMessage.isNotEmpty()) PlayerLabel(emptyMessage, grid.place(83f, 312f + listOffset, 760f, 88f), 46f * grid.scale,
         alignment = Alignment.CenterStart)
     if (showScrollbar && !reordering) BrowserScrollbar(grid, scroll, geometry, viewport, titles, searchName,
         proportional = proportionalScrollbar || heading == "ALBUM TRACKS" || !showSearch,
-        top = scrollbarTop ?: (listTop + if (showSearch) 19f else 16f))
+        top = railTop, height = railHeight)
 
     if (searching) AlertDialog(onDismissRequest = { searching = false }, title = { Text("Search $searchName") },
         text = { OutlinedTextField(draft, onValueChange = { onSearchEdited(); draft = it }, singleLine = true, label = { Text("Search $searchName") }) },
         confirmButton = { TextButton(onClick = { onQuery(draft.trim()); searching = false }) { Text("Search") } },
-        dismissButton = { TextButton(onClick = { onQuery(""); searching = false }) { Text("Show all") } })
+        dismissButton = { TextButton(onClick = ::showAll) { Text("Show all") } })
 }
 
 @Composable
 private fun BrowserScrollbar(grid: PlayerGrid, scroll: LazyListState, geometry: BrowserListGeometry,
-    viewport: Int, titles: List<String>, searchName: String, proportional: Boolean, top: Float, enabled: Boolean = true) {
+    viewport: Int, titles: List<String>, searchName: String, proportional: Boolean, top: Float,
+    enabled: Boolean = true, height: Float = 708f) {
     val maximum = geometry.maximum(viewport)
     val pixels = geometry.pixels(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset).coerceIn(0, maximum)
     Scrollbar(grid, pixels, maximum, scroll.isScrollInProgress, { value ->
         val target = geometry.position(value.coerceIn(0, maximum))
         scroll.scrollToItem(target.index, target.offset)
-    }, titles, searchName, proportional, top, true, enabled)
+    }, titles, searchName, proportional, top, true, enabled, height, viewport.toFloat())
 }
 
 private val ColorScrollRail = Color(0xff494949)
@@ -292,13 +365,14 @@ internal fun QueueScrollbar(grid: PlayerGrid, scroll: LazyListState, rowPx: Floa
 @Composable
 private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boolean,
     scrollTo: suspend (Int) -> Unit, titles: List<String>, searchName: String,
-    proportional: Boolean, top: Float, showAlphabetIndicator: Boolean, enabled: Boolean = true) {
+    proportional: Boolean, top: Float, showAlphabetIndicator: Boolean, enabled: Boolean = true,
+    height: Float = 708f, viewportPx: Float? = null) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val railHeight = 708f * grid.scale
+    val railHeight = height * grid.scale
     // Album tracks use a proportional thumb; other browsers retain the supplied pill ratio.
-    val viewportPx = with(density) { (700f * grid.scale).dp.toPx() }
-    val pillHeight = if (proportional) (railHeight * viewportPx / (maximum + viewportPx)).coerceIn(88f * grid.scale, railHeight)
+    val viewport = viewportPx ?: with(density) { (700f * grid.scale).dp.toPx() }
+    val pillHeight = if (proportional) (railHeight * viewport / (maximum + viewport)).coerceIn(88f * grid.scale, railHeight)
         else 88f * grid.scale
     val pillWidth = 88f * grid.scale * 2.9479708f / 9.6478851f
     val travelPx = with(density) { (railHeight - pillHeight).dp.toPx() }
@@ -313,7 +387,7 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
     }
     val latestJump by rememberUpdatedState(jump)
 
-    Box(grid.place(908f, top, 48f, 708f)
+    Box(grid.place(908f, top, 48f, height)
         .semantics {
             contentDescription = "$searchName scrollbar"
             if (showAlphabetIndicator) stateDescription = fastScrollLetter(titles, fraction)
@@ -352,7 +426,7 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
     }
     if (showAlphabetIndicator && scrollable && (dragging || scrolling)) {
         PlayerLabel(fastScrollLetter(titles, fraction),
-            grid.place(806f, top + (708f - 88f) * fraction, 88f, 88f)
+            grid.place(806f, top + (height - 88f) * fraction, 88f, 88f)
                 .clip(RoundedCornerShape(percent = 50)).background(ColorScrollRail),
             54f * grid.scale, bold = true)
     }

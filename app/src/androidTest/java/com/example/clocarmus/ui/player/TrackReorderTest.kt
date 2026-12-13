@@ -153,16 +153,24 @@ class TrackReorderTest : InstrumentationTestCase() {
                 }, {}, {}, { _, _, _ -> }, {})
         }.use { pane ->
             awaitNode("PLAYLISTS")
-            val start = pane.y(366)
-            await("Playing track indicator before editing") { pane.hasPlayIndicator(start) }
-            val press = Touch(pane.x(250), start)
+            val normalRowCenter = pane.y(366)
+            await("Playing track indicator before editing") { pane.hasPlayIndicator(normalRowCenter) }
+            val press = Touch(pane.x(250), normalRowCenter)
             SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 100)
             press.end()
             click("Reorder")
-            awaitNode("Done")
+            val done = awaitNode("Done")
+            val pill = Rect().also { (if (done.isClickable) done else done.parent).getBoundsInScreen(it) }
+            assertEquals("Done must be centered in the playlist pane", pane.x(500), pill.exactCenterX(), 1f)
+            assertEquals("Done must use the position below a browser subtitle", pane.y(352), pill.exactCenterY(), 1f)
+            assertEquals("Done must use the narrower pill width", pane.x(632) - pane.x(368), pill.width().toFloat(), 1f)
+            assertTrue("Done must be between the playlist name and the tracks",
+                pill.top >= requireNotNull(bounds("TEST PLAYLIST")).bottom &&
+                    pill.bottom <= requireNotNull(bounds("Track 0")).top)
+            val start = pane.y(469)
             await("Playing track indicator in Reorder mode") { pane.hasPlayIndicator(start) }
             val drag = Touch(pane.x(107), start)
-            val lifted = pane.y(466)
+            val lifted = start + pane.y(100) - pane.y(0)
             drag.move(lifted)
             // Send a stationary sample after the initial movement so input resampling settles.
             SystemClock.sleep(40)

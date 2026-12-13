@@ -120,9 +120,9 @@ internal fun PlaylistsPane(
             trackScroll, "", {}, {}, {}, { if (editing) finishEditing() else onBack() }, { onSelect(it, shownTracks.toList(), ShuffleCollection(kind = "playlist", token = playlistId!!)) },
             trackRows = true, showSearch = false, showHeading = false, emptyMessage = "", onLongClick = if (custom != null || playlistId == FAVORITES) { id ->
                 inactivity.cancel(); target = id; action = "track"
-            } else null, reordering = editing,
+            } else null, onDoneReordering = if (editing) finishEditing else null,
             onMove = { id, target -> onReorder(playlistId, id, target) },
-            showScrollbar = shownTracks.size > 5)
+            showScrollbar = shownTracks.size > (if (editing) 4 else 5))
         if (shownTracks.isEmpty()) {
             val emptyColor = Color(0xffaaaaaa)
             if (playlistId == FAVORITES) Image(painterResource(R.drawable.playlist_favorites), null,
@@ -133,7 +133,6 @@ internal fun PlaylistsPane(
                 else -> "Empty playlist"
             }, grid.place(60f, 570f, 880f, 96f), 46f * grid.scale, bold = true, color = emptyColor)
         }
-        if (editing) TextButton(onClick = finishEditing, modifier = grid.place(770f, 170f, 190f, 100f)) { Text("Done") }
     }
     // Shared playlist heading, positioned from the updated 011–017 references.
     Image(painterResource(R.drawable.menu_playlists), null, grid.place(338f, 180f, 59f, 59f))

@@ -67,7 +67,7 @@ internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack
                 MenuCategory("Playlists", "PLAYLISTS", R.drawable.menu_playlists, R.drawable.menu_playlists_pressed, pageGrid, 171f, 415f, 584f, onDestination)
                 MenuCategory("Genres", "GENRES", R.drawable.menu_genres, R.drawable.menu_genres_pressed, pageGrid, 508f, 415f, 584f, onDestination)
                 MenuCategory("Years", "YEARS", R.drawable.menu_years_icon, R.drawable.menu_years_icon,
-                    pageGrid, 856f, 415f, 584f, onDestination)
+                    pageGrid, 856f, 415f, 584f, onDestination, pressedTint = PlaybackControlPressedColor)
             } else {
                 MenuCategory("Folders", "FOLDERS", R.drawable.menu_folders, R.drawable.menu_folders_pressed,
                     pageGrid, 171f, 20f, 183f, onDestination)

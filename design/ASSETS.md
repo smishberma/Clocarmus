@@ -112,6 +112,8 @@ Regenerate each new shared vector with `python3 scripts/import-player-assets.py 
 
 The supplied `assets/playlists-screen/add-playlist.svg` and `add-playlist-pressed.svg` are used as `add_playlist.xml` and `add_playlist_pressed.xml`, preserving their white/magenta paths and square viewports. They appear only on the overview. Regenerate them with `python3 scripts/import-player-assets.py --group playlists-screen`.
 
+Playlist Reorder mode uses the circled check from `assets/playlists-screen/done-icon.svg` as `done_icon.xml` and inverts the icon colors while the Done pill is pressed.
+
 The heading reuses `menu_playlists.xml`. The built-in heart and recent-history glyphs are local Android vectors (`playlist_favorites.xml`, `playlist_recent_added.xml`, `playlist_recent_played.xml`) drawn to match the updated mockups; no separate source SVGs were supplied for these glyphs. Detail rows reuse the supplied selected-track indicator and transport assets.
 
 ## Splash screen

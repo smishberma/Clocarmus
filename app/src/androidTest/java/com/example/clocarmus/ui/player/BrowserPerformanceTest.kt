@@ -99,24 +99,9 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             awaitNode("Amber")
             tapRail(bottom = true)
             awaitNode("Zenith")
-            click("Search tracks")
-            var input: AccessibilityNodeInfo? = null
-            for (attempt in 0 until 100) {
-                fun editable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-                    if (node.isEditable) return node
-                    for (index in 0 until node.childCount) node.getChild(index)?.let { editable(it)?.let { found -> return found } }
-                    return null
-                }
-                input = instrumentation.uiAutomation.rootInActiveWindow?.let { editable(it) }
-                if (input != null) break
-                SystemClock.sleep(100)
-            }
-            assertNotNull("Search must expose its text field", input)
-            assertTrue(input!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Quartz")
-            }))
-            click("Search")
+            search("tracks", "Quartz")
             awaitNode("Quartz")
+            awaitNode("Cancel search")
             assertNull(find("Zenith"))
             click("Back")
             click("All tracks")
@@ -125,6 +110,7 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             click("Search tracks")
             click("Show all")
             awaitNode("Amber")
+            assertNull(find("Cancel search"))
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
@@ -175,7 +161,6 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         val activity = startPlayer()
         try {
             click("Menu")
-            click("Menu page 2")
             click("Years")
             search("years", "2024")
             click("2024")
@@ -188,9 +173,64 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             click("2024")
             awaitNode("Journey")
             assertNull(find("Together"))
-            click("Search tracks")
-            click("Show all")
+            click("Cancel search")
             awaitNode("Together")
+            assertNull(find("Cancel search"))
+            click("Back")
+            awaitNode("2024")
+            awaitNode("Cancel search")
+            assertNull(find("2020"))
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testCancelSearchClearsZeroMatchesAndIgnoresDismissedDraft() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            click("All tracks")
+            awaitNode("Amber")
+            click("Search tracks")
+            enterSearchDraft("nonexistent title")
+            pressAt(12f, 24f, MotionEvent.ACTION_UP) {}
+            awaitNode("Amber")
+            assertNull(find("Cancel search"))
+
+            search("tracks", "nonexistent title")
+            val pill = Rect().also { awaitNode("Cancel search").getBoundsInScreen(it) }
+            val empty = Rect().also { awaitNode("No matching tracks").getBoundsInScreen(it) }
+            assertTrue("The empty message must be below the pill", empty.top >= pill.bottom)
+            click("Cancel search")
+            awaitNode("Amber")
+            assertNull(find("Cancel search"))
+            awaitNode("Search tracks")
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testCancelSearchAppearsWhenAllFolderFilesMatch() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            click("Menu page 2")
+            click("Folders")
+            click("Mix")
+            awaitNode("Previous directory")
+            search("folders and audio files", "song.mp3")
+            val title = Rect().also { awaitNode("MIX").getBoundsInScreen(it) }
+            val pill = Rect().also { awaitNode("Cancel search").getBoundsInScreen(it) }
+            val result = Rect().also { awaitNode("2-song.mp3").getBoundsInScreen(it) }
+            assertTrue("The pill must be between the directory title and its results",
+                pill.top >= title.bottom && result.top >= pill.bottom)
+            awaitNode("10-song.mp3")
+            assertNull(find("Previous directory"))
+            click("Cancel search")
+            awaitNode("Previous directory")
+            awaitNode("MIX")
+            awaitNode("10-song.mp3")
+            assertNull(find("Cancel search"))
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
@@ -211,12 +251,12 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             val bounds = Rect().also { awaitNode("Artist options").getBoundsInScreen(it) }
             val x = bounds.left + bounds.width() / 10f
             val y = bounds.centerY().toFloat()
-            pressMetadata(x, y, MotionEvent.ACTION_UP) {}
-            pressMetadata(x, y, MotionEvent.ACTION_CANCEL) {}
+            pressAt(x, y, MotionEvent.ACTION_UP) {}
+            pressAt(x, y, MotionEvent.ACTION_CANCEL) {}
             SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong())
             assertNull(find("Play all"))
 
-            pressMetadata(x, y, MotionEvent.ACTION_UP) {
+            pressAt(x, y, MotionEvent.ACTION_UP) {
                 awaitNode("Play all")
                 awaitNode("SAFFRON")
             }
@@ -242,7 +282,7 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         }
     }
 
-    private fun pressMetadata(x: Float, y: Float, endAction: Int, whileHeld: () -> Unit) {
+    private fun pressAt(x: Float, y: Float, endAction: Int, whileHeld: () -> Unit) {
         val down = SystemClock.uptimeMillis()
         fun send(action: Int) {
             val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
@@ -262,6 +302,11 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
 
     private fun search(scope: String, query: String) {
         click("Search $scope")
+        enterSearchDraft(query)
+        click("Search")
+    }
+
+    private fun enterSearchDraft(query: String) {
         fun editable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if (node.isEditable) return node
             for (index in 0 until node.childCount) node.getChild(index)?.let { editable(it)?.let { found -> return found } }
@@ -272,7 +317,6 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         assertTrue(input!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
         }))
-        click("Search")
     }
 
     private fun swipeMenu(forward: Boolean) {
