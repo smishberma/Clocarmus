@@ -260,7 +260,10 @@ internal fun AppDrawer(
         val keyboardHeight = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp().value }
         val availableHeight = 1236f - keyboardHeight / grid.scale
         if (!popup) {
-            DrawerAsset(R.drawable.drawer_search_bar, "Search apps", grid.place(113f, 43f, 657f, 84f)) {
+            DrawerAsset(
+                R.drawable.drawer_search_bar, "Search apps", grid.place(113f, 43f, 657f, 84f),
+                background = R.drawable.player_search_bar_redesign01
+            ) {
                 dismissMenu()
                 search = true
             }
@@ -271,10 +274,18 @@ internal fun AppDrawer(
                 Modifier.size(((if (menuOpen) 71f else 44f) * grid.scale).dp),
             ) { onMenuChanged(!menuOpen) }
             if (menuOpen) {
-                DrawerAsset(R.drawable.drawer_system_settings_button, "System settings", grid.place(250f, 189f, 500f, 95f)) {
+                DrawerAsset(
+                    R.drawable.drawer_system_settings_button, "System settings", grid.place(250f, 189f, 500f, 95f),
+                    background = R.drawable.drawer_menu_button_background,
+                    pressedBackground = R.drawable.drawer_menu_button_background_pressed
+                ) {
                     launch(Intent(Settings.ACTION_SETTINGS))
                 }
-                DrawerAsset(R.drawable.drawer_refresh_apps_button, "Refresh apps", grid.place(250f, 343f, 500f, 95f)) {
+                DrawerAsset(
+                    R.drawable.drawer_refresh_apps_button, "Refresh apps", grid.place(250f, 343f, 500f, 95f),
+                    background = R.drawable.drawer_menu_button_background,
+                    pressedBackground = R.drawable.drawer_menu_button_background_pressed
+                ) {
                     catalog?.refresh()
                     dismissMenu()
                 }
@@ -492,14 +503,21 @@ private fun DrawerAppIcon(app: DrawerApp?, label: String?, modifier: Modifier) {
 
 @Composable
 private fun DrawerAsset(
-    icon: Int, label: String, modifier: Modifier, artwork: Modifier = Modifier.fillMaxSize(), action: () -> Unit,
+    icon: Int, label: String, modifier: Modifier, artwork: Modifier = Modifier.fillMaxSize(),
+    background: Int? = null, pressedBackground: Int? = null, action: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val activeBackground = if (pressed) pressedBackground ?: background else background
     Box(modifier.semantics { contentDescription = label }
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = action),
         contentAlignment = Alignment.Center) {
-        Image(painterResource(icon), null, artwork.alpha(if (pressed) .75f else 1f))
+        Box(artwork.alpha(if (pressed && pressedBackground == null) .75f else 1f)) {
+            if (activeBackground != null) {
+                Image(painterResource(activeBackground), null, Modifier.matchParentSize())
+            }
+            Image(painterResource(icon), null, Modifier.fillMaxSize())
+        }
     }
 }
 

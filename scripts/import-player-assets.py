@@ -37,6 +37,11 @@ RETIRED_ASSETS = {
     'settings-screen/settings-icon.svg',
     'track-collections/playlist-button-toggle-on.svg',
 }
+DRAWER_FOREGROUND_BACKGROUND_IDS = {
+    'search_bar': 'rect307',
+    'system_settings_button': 'rect117-3',
+    'refresh_apps_button': 'rect212',
+}
 cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
 jars = sorted(str(p) for p in cache.rglob('*.jar') if not p.name.endswith(('-sources.jar', '-javadoc.jar')))
 if not jars:
@@ -145,7 +150,9 @@ for source in sorted(assets.rglob('*.svg')):
         continue
     analog_clock = source.parent.parent.name == 'analog-clocks'
     collections_redesign = source.parent == assets / 'track-collections/redesign01'
-    asset_group = source.parent.parent.name if analog_clock or collections_redesign or source.parent.name == 'app-drawer-redesign' else source.parent.name
+    player_redesign = source.parent == assets / 'main-player/re-design'
+    nested_group = analog_clock or collections_redesign or player_redesign or source.parent.name == 'app-drawer-redesign'
+    asset_group = source.parent.parent.name if nested_group else source.parent.name
     if args.group and asset_group != args.group:
         continue
     if args.asset and source.stem != args.asset:
@@ -178,9 +185,12 @@ for source in sorted(assets.rglob('*.svg')):
     # removed. Scripts have no drawable content and are unsupported by Svg2Vector.
     tree = ET.parse(prepared)
     root = tree.getroot()
+    old_drawer_background = DRAWER_FOREGROUND_BACKGROUND_IDS.get(name) if source.parent.name == 'app-drawer-redesign' else None
     for parent in root.iter():
         for child in list(parent):
-            if child.tag == '{http://www.w3.org/2000/svg}script':
+            if child.tag == '{http://www.w3.org/2000/svg}script' or (
+                old_drawer_background is not None and child.get('id') == old_drawer_background
+            ):
                 parent.remove(child)
     tree.write(prepared, encoding='utf-8', xml_declaration=True)
     if name == 'volume_slider':
@@ -208,5 +218,10 @@ for source in sorted(assets.rglob('*.svg')):
         # Compose parses these attributes on API 23 as well; platform-only lint cannot infer that.
         xml = xml.replace('<vector ', '<!-- Loaded with Compose painterResource; gradient/fillType verified on API 23. -->\n<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedAttribute" ', 1)
     target.write_text(xml)
+    if asset_group == 'app-drawer' and name == 'menu_button_background':
+        # Use the Close button's pressed fill with the same drawer button paths and highlights.
+        pressed = target.with_name(f'{target.stem}_pressed.xml')
+        pressed.write_text(xml.replace('android:fillColor="#222233"', 'android:fillColor="#944e20"', 1))
+        print(pressed.relative_to(ROOT))
     if name == 'no_album_art':
         (DEST.parent / 'drawable-nodpi/player_no_album_art.png').unlink(missing_ok=True)

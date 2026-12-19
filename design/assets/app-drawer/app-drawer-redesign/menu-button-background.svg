@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="95" viewBox="0 0 47.874 9.096">
+  <defs>
+    <linearGradient id="top-highlight" x1="0" y1="-0.75" x2="0" y2="0.609" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bottom-highlight" x1="42.955" y1="14.094" x2="41.843" y2="5.055" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="47.874" height="9.096" rx="4.04" fill="#222233"/>
+  <path fill="url(#top-highlight)"
+    d="M4.04 0H43.834A4.04 4.04 0 0 1 47.874 4.04V4.569A4.04 4.04 0 0 0 43.834 0.529H4.04A4.04 4.04 0 0 0 0 4.569V4.04A4.04 4.04 0 0 1 4.04 0Z"/>
+  <path fill="url(#bottom-highlight)"
+    d="M46.416 0.929c0.58 0.699 0.929 1.599 0.929 2.582v1.015c0 2.238-1.802 4.04-4.04 4.04h-39.794c-0.984 0-1.883-0.348-2.582-0.928 0.74 0.892 1.857 1.458 3.111 1.458h39.794c2.238 0 4.04-1.802 4.04-4.04V4.04c0-1.254-0.566-2.372-1.458-3.111z"/>
+</svg>

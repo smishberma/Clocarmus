@@ -38,7 +38,14 @@ resources, artwork and transport action resources are separate and unchanged.
 
 The main player uses the supplied SVGs in [assets/main-player/](assets/main-player/) and [assets/shared/](assets/shared/), converted into Android vector resources under `app/src/main/res/drawable/player_*.xml`. Original SVGs remain unchanged. Icons use `ContentScale.Fit` and square display boxes; artwork uses the square `no-album-art.svg` placeholder. All placement and icon dimensions share one uniform scale within each screen half. Text uses Inter directly, with no geometric scaling.
 
-The main-player Menu uses the supplied six-dot `menu-button-new.svg`, with the shared orange tint when pressed. Play/pause, shuffle on/off, and repeat off/one/all use their supplied glyphs. Repeat One SVG text is outlined during import. Compose draws both slider tracks and fills as rounded pills, with the supplied speaker glyph above the volume bar. The idle crossed-out bell comes from `notifications-off.svg`. Regenerate either asset with `python3 scripts/import-player-assets.py --group main-player --asset menu-button-new` or `python3 scripts/import-player-assets.py --group main-player --asset notifications-off`.
+The main-player Menu uses the supplied six-dot `menu-button-new.svg`, with the shared orange tint when pressed. Play/pause, shuffle on/off, and repeat off/one/all use their supplied glyphs. Repeat One SVG text is outlined during import. The idle crossed-out bell comes from `notifications-off.svg`. Regenerate either asset with `python3 scripts/import-player-assets.py --group main-player --asset menu-button-new` or `python3 scripts/import-player-assets.py --group main-player --asset notifications-off`.
+
+The [player control redesign artwork](assets/main-player/re-design/) provides
+the volume and seek tracks and the drawer's Search background. Regenerate
+with `python3 scripts/import-player-assets.py --group main-player`. Compose
+draws the white slider fills over the new tracks and places the speaker glyph
+over the volume bar. The import of the drawer Search asset keeps its existing
+magnifier and outlined label as a foreground layer.
 
 Inactive Shuffle and Repeat use the supplied fully opaque white glyphs with cancellation slashes. Their inactive state is distinguished by shape, so the shared inactivity fade applies the same opacity to active and inactive icons.
 
@@ -154,7 +161,15 @@ muted text and have no click action.
 
 ## App drawer redesign
 
-The [drawer and active menu references](screens/app-drawer/re-design/) use five supplied SVGs under `assets/app-drawer/app-drawer-redesign/`. The import script outlines their Inter text and creates the checked-in `drawer_search_bar.xml`, `drawer_app_drawer_menu.xml`, `drawer_app_drawer_menu_active.xml`, `drawer_system_settings_button.xml`, and `drawer_refresh_apps_button.xml` resources. Android package discovery supplies the grid and dock icons. The app-options Pin/Unpin control uses `drawer_pin.xml` and the drawer's Close app drawer control uses the shared Back arrow.
+The [drawer and active menu references](screens/app-drawer/re-design/) use
+artwork from `assets/app-drawer/app-drawer-redesign/`. The importer outlines
+Inter labels and keeps the original icons. System settings and Refresh apps
+share `menu-button-background.svg`, which adapts the Search bar's highlights
+to the action buttons' 500 × 95 bounds with round corners. The pressed variant
+uses the Close button's orange fill. Android package
+discovery supplies the grid and dock icons. The app-options Pin/Unpin control
+uses `drawer_pin.xml` and the drawer's Close app drawer control uses the shared
+Back arrow.
 
 The app-options panel crops the shared gradient to its original rounded shape.
 The dock uses [dock-redesign01.svg](screens/app-drawer/re-design/dock-redesign01.svg)

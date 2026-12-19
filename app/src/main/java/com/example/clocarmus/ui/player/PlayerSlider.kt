@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +55,9 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
     var dragValue by remember(gestureKey, enabled) { mutableStateOf<Float?>(null) }
     val displayedValue = dragValue ?: currentValue
     val trackHeight = (if (volume) 61f else 49f) * scale
+    val trackBackground = painterResource(
+        if (volume) R.drawable.player_audio_bar_background else R.drawable.player_seeker_background_redesign
+    )
     val density = LocalDensity.current
     val trackPx = with(density) { trackHeight.dp.toPx() }
     // Preserve the seek grab area established by the former 66-pixel thumb.
@@ -108,7 +112,9 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
             val radius = trackPx / 2
             val corners = CornerRadius(radius)
             val trackSize = Size(size.width, trackPx)
-            drawRoundRect(Color.White.copy(alpha = 0.3f), origin, trackSize, corners)
+            translate(top = origin.y) {
+                with(trackBackground) { draw(size = trackSize) }
+            }
             val fillWidth = size.width * displayedValue
             if (fillWidth >= trackPx) {
                 drawRoundRect(Color.White, origin, Size(fillWidth, trackPx), corners)

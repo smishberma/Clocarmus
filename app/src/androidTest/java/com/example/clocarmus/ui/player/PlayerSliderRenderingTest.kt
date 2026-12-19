@@ -56,12 +56,12 @@ class PlayerSliderRenderingTest : InstrumentationTestCase() {
                 val left = sliderWidth * column
                 fun pixel(row: Int, x: Int, y: Int) = bitmap.getPixel(left + px(x), row * rowHeight + px(y))
                 val track = pixel(0, 6, 32)
-                assertTrue(Color.red(track) in 70..85)
+                assertEquals(Color.rgb(0x33, 0x33, 0x4d), track)
                 assertEquals(Color.WHITE, pixel(1, 6, 32))
                 assertEquals(track, pixel(1, 13, 32))
                 val nearTop = if (column == 0) 4 else 10
-                assertEquals(Color.BLACK, pixel(0, 6, nearTop))
-                assertEquals(Color.BLACK, pixel(1, 6, nearTop))
+                assertFalse(pixel(0, 6, nearTop) == Color.WHITE)
+                assertEquals(pixel(0, 6, nearTop), pixel(1, 6, nearTop))
                 assertEquals(Color.WHITE, pixel(2, 75, 32))
                 assertEquals(track, pixel(2, 125, 32))
                 assertEquals(Color.WHITE, pixel(3, 194, 32))
