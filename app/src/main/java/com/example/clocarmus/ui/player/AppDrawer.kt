@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -360,18 +361,21 @@ internal fun AppDrawer(
                 }
             }
             DrawerPill(grid, "Clear", 90f, top - 110f, 380f) { query = "" }
-            DrawerPill(grid, "Close", 530f, top - 110f, 380f, action = ::closeSearch)
+            PanelButton("Close", grid.place(530f, top - 110f, 380f, 79f), 34f * grid.scale, onClick = ::closeSearch)
         } else {
             val identity = options!!
             val app = snapshot?.appsById?.get(identity)
             val isPinned = identity in pins
-            Box(grid.place(120f, 400f, 760f, 338f).clip(RoundedCornerShape((56f * grid.scale).dp)).background(Color(0xff4b4b4b)))
+            GradientPanelBackground(
+                grid.place(120f, 400f, 760f, 338f).clip(RoundedCornerShape((56f * grid.scale).dp)),
+                contentScale = ContentScale.Crop
+            )
             DrawerAppIcon(app, null, grid.place(189f, 455f, 168f, 168f))
             PlayerLabel(app?.label ?: APP_UNAVAILABLE, grid.place(140f, 645f, 266f, 50f),
                 (if (app == null) 30f else 34f) * grid.scale, marquee = true)
             if (isPinned || app != null) {
                 DrawerPill(grid, if (isPinned) "Unpin" else "Pin", 408f, if (app == null) 529f else 455f, 404f,
-                    enabled = catalog?.pinsLoaded == true, icon = R.drawable.drawer_pin) {
+                    enabled = catalog?.pinsLoaded == true, icon = R.drawable.drawer_pin, useOptionArtwork = true) {
                     if (isPinned) catalog?.unpin(identity) else catalog?.togglePin(identity)
                     options = null
                     closeSearch()
@@ -379,7 +383,7 @@ internal fun AppDrawer(
                 }
             }
             if (app != null) {
-                DrawerPill(grid, "App info", 408f, 545f, 404f, icon = R.drawable.options_info_icon) {
+                DrawerPill(grid, "App info", 408f, 545f, 404f, icon = R.drawable.options_info_icon, useOptionArtwork = true) {
                     launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.component.packageName}")))
                 }
             }
@@ -409,7 +413,9 @@ private fun DrawerDock(
     onOptions: (DrawerPin<DrawerApp>) -> Unit,
 ) {
     Box(grid.place(60f, 857f, 880f, 237f)
-        .clip(RoundedCornerShape((66f * grid.scale).dp)).background(Color(0xff333333))) {
+        .clip(RoundedCornerShape((66f * grid.scale).dp))) {
+        Image(painterResource(R.drawable.drawer_dock_panel), null, Modifier.matchParentSize(),
+            contentScale = ContentScale.FillBounds)
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = pages > 1) { page ->
             if (pins.isEmpty() && pinsLoaded) {
                 PlayerLabel("No pinned apps", Modifier.fillMaxSize(), 36f * grid.scale)
@@ -517,21 +523,33 @@ internal fun Modifier.observeCompletedTaps(
     }
 
 @Composable
-private fun DrawerPill(grid: PlayerGrid, label: String, x: Float, y: Float, width: Float, enabled: Boolean = true, icon: Int? = null, action: () -> Unit) {
+private fun DrawerPill(
+    grid: PlayerGrid, label: String, x: Float, y: Float, width: Float,
+    enabled: Boolean = true, icon: Int? = null, useOptionArtwork: Boolean = false, action: () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    Row(grid.place(x, y, width, 79f).clip(RoundedCornerShape(percent = 50))
-        .background(if (pressed) Color.White else Color(0xff707070))
+    val fill = when {
+        pressed -> Color.White
+        useOptionArtwork -> Color.Transparent
+        else -> Color(0xff707070)
+    }
+    Box(grid.place(x, y, width, 79f).clip(RoundedCornerShape(percent = 50))
+        .background(fill)
         .alpha(if (enabled) 1f else .5f)
-        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (icon == null) Arrangement.Center else Arrangement.Start) {
-        if (icon != null) {
-            Spacer(Modifier.width((30f * grid.scale).dp))
-            Image(painterResource(icon), null, Modifier.size((30f * grid.scale).dp),
-                colorFilter = ColorFilter.tint(if (pressed) Color.Black else Color.White))
-            Spacer(Modifier.width((18f * grid.scale).dp))
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action)) {
+        if (useOptionArtwork && !pressed) OptionButtonArtwork(Modifier.matchParentSize())
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (icon == null) Arrangement.Center else Arrangement.Start) {
+            if (icon != null) {
+                Spacer(Modifier.width((30f * grid.scale).dp))
+                Image(painterResource(icon), null, Modifier.size((30f * grid.scale).dp),
+                    colorFilter = ColorFilter.tint(if (pressed) Color.Black else Color.White))
+                Spacer(Modifier.width((18f * grid.scale).dp))
+            }
+            PlayerLabel(label, Modifier.height((60f * grid.scale).dp), 34f * grid.scale, bold = true,
+                color = if (pressed) Color.Black else Color.White)
         }
-        PlayerLabel(label, Modifier.height((60f * grid.scale).dp), 34f * grid.scale, bold = true, color = if (pressed) Color.Black else Color.White)
     }
 }
 

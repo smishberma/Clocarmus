@@ -716,12 +716,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 }
                             }
                             if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
+                                val showsMembership = !collectionsOpen && selectedTrackId?.let(playlistLibrary::hasMembership) == true
                                 AssetButton("Manage playlists", when {
                                     collectionsOpen -> R.drawable.collections_playlist_button_toggle_on
-                                    selectedTrackId?.let(playlistLibrary::hasMembership) == true -> R.drawable.collections_track_present_in_playlists
-                                    else -> R.drawable.collections_playlist_button_untoggled
+                                    showsMembership -> R.drawable.collections_track_present_in_playlists
+                                    else -> R.drawable.collections_playlist_button_toggle_off
                                 }, grid, PLAYER_RIGHT_COLUMN_X, VOLUME_SLIDER_CENTER_Y,
-                                    if (collectionsOpen) 131.25f else 109.2f,
+                                    if (showsMembership) 109.2f else 131.25f,
+                                    artworkScale = if (showsMembership) 1f else 0.9408f,
                                     state = if (collectionsOpen) "Expanded" else "Collapsed", opacity = controlOpacity,
                                     enabled = selectedTrack != null) {
                                     if (collectionsOpen) closeCollections() else collectionsTarget = selectedTrackId
@@ -1022,7 +1024,8 @@ private fun MenuButton(grid: PlayerGrid, opacity: Float, onClick: () -> Unit) {
 
 @Composable
 internal fun AssetButton(label: String, @DrawableRes asset: Int, grid: PlayerGrid, cx: Float, cy: Float,
-                        size: Float, state: String? = null, opacity: Float = 1f, @DrawableRes pressedAsset: Int? = null, enabled: Boolean = true, onClick: () -> Unit) {
+                        size: Float, state: String? = null, opacity: Float = 1f, @DrawableRes pressedAsset: Int? = null,
+                        enabled: Boolean = true, artworkScale: Float = 1f, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(grid.touchTarget(cx, cy, size).alpha(opacity * if (enabled) 1f else 0.4f).semantics {
@@ -1031,7 +1034,7 @@ internal fun AssetButton(label: String, @DrawableRes asset: Int, grid: PlayerGri
     }.clickable(interactionSource = interaction, indication = if (pressedAsset != null) null else androidx.compose.foundation.LocalIndication.current,
         role = Role.Button, enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         Image(painterResource(if (pressed && pressedAsset != null) pressedAsset else asset), null,
-            Modifier.size((size * grid.scale * 0.8f).dp), contentScale = ContentScale.Fit)
+            Modifier.size((size * grid.scale * 0.8f * artworkScale).dp), contentScale = ContentScale.Fit)
     }
 }
 

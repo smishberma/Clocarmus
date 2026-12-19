@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -32,8 +33,12 @@ internal fun TrackOptionsPopup(grid: PlayerGrid, track: TrackMenuEntry?, onClose
     Image(painterResource(R.drawable.track_search), null,
         grid.place(HEADER_ACTION_CENTER_X - searchSize / 2, VOLUME_SLIDER_CENTER_Y - searchSize / 2, searchSize, searchSize))
     CollectionsButton("Close", grid, 293f, onClick = onClose)
-    Box(grid.place(69f, 304f, 862f, 554f).clip(RoundedCornerShape((56f * grid.scale).dp))
-        .background(Color(0xff333333)).pointerInput(Unit) { detectTapGestures {} })
+    GradientPanelBackground(
+        grid.place(69f, 304f, 862f, 554f)
+            .clip(RoundedCornerShape((56f * grid.scale).dp))
+            .pointerInput(Unit) { detectTapGestures {} },
+        contentScale = ContentScale.Crop
+    )
     Row(grid.place(69f, 326f, 862f, 50f),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.options_info_icon), null, Modifier.size((30f * grid.scale).dp))
@@ -58,10 +63,16 @@ private fun OptionButton(grid: PlayerGrid, label: String, x: Float, y: Float, en
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(grid.place(x, y, 404f, 79f).clip(RoundedCornerShape(percent = 50))
-        .background(if (pressed) Color.White else Color(0xff5b5b5b))
+        .background(if (pressed) Color.White else Color.Transparent)
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = enabled, onClick = action)) {
+        if (!pressed) OptionButtonArtwork(Modifier.matchParentSize())
         PlayerLabel(label, Modifier.fillMaxSize().padding(horizontal = (28f * grid.scale).dp), 34f * grid.scale,
             alignment = Alignment.CenterStart, color = if (!enabled) Color(0xffaaaaaa) else if (pressed) Color.Black else Color.White,
             bold = false)
     }
+}
+
+@Composable
+internal fun OptionButtonArtwork(modifier: Modifier) {
+    Image(painterResource(R.drawable.options_track_options_button), null, modifier, contentScale = ContentScale.FillBounds)
 }

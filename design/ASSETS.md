@@ -116,6 +116,26 @@ Playlist Reorder mode uses the circled check from `assets/playlists-screen/done-
 
 The heading reuses `menu_playlists.xml`. The built-in heart and recent-history glyphs are local Android vectors (`playlist_favorites.xml`, `playlist_recent_added.xml`, `playlist_recent_played.xml`) drawn to match the updated mockups; no separate source SVGs were supplied for these glyphs. Detail rows reuse the supplied selected-track indicator and transport assets.
 
+## Add to Playlists, Track Options, and Track Info panels
+
+The [panel redesign artwork](assets/track-collections/redesign01/) supplies the
+background for these panels and the drawer's app-options popup, the resting and
+pressed artwork for **Create playlist** and pill-shaped **Close** actions, and
+the open and closed main-player playlist icons with matching viewports and
+display sizes. A closed button still
+shows the existing membership icon for tracks saved to Favorites or a custom
+playlist. The Add/Remove To heading keeps
+its existing icon. The **Copy address** and onboarding scan buttons use the
+original pill artwork.
+
+Regenerate with `python3 scripts/import-player-assets.py --group track-collections`.
+The panel exports to `drawable-nodpi/collections_panel.png` at twice the reference
+width to preserve its elliptical highlight. Track Options and the drawer's
+app-options popup crop the gradient to their original rounded outlines. The
+other redesigned assets import as vectors.
+Use `scripts/compare-main-player.py --screen collections-custom --install`
+to compare against the [redesign mockup](screens/track-collections/re-design/track-collections-redesign.png).
+
 ## Splash screen
 
 Reference: `029-Splash-screen.png`. `scripts/import-splash-assets.py` exports `assets/splash-screen/splash-screen-background.svg` and `assets/shared/logo-brand/logo.svg` to `drawable-nodpi/splash_background.png` and `splash_logo.png`. Bitmap export preserves the SVG's elliptical gradient transforms. Compose fits the background and square logo uniformly inside one reference canvas; the wordmark uses bundled Inter Bold with measured spacing, without stretching. A separate padded `drawable-xxxhdpi/splash_system_icon.png` keeps the circular logo inside Android 12's mask-safe region. Inkscape is needed only for regeneration; all generated assets are checked in.
@@ -123,14 +143,29 @@ Reference: `029-Splash-screen.png`. `scripts/import-splash-assets.py` exports `a
 
 ## Track Options
 
-References `030`–`031` use the supplied `assets/long-press/info-icon.svg`, imported as `options_info_icon.xml`. Regenerate with `python3 scripts/import-player-assets.py --group long-press`. The popup reuses the collections Close button assets and shared Back/transport controls. Option pills use the reference's gray fill with white text, switching to white with black text while pressed; deferred actions use muted text and have no click action.
+The supplied `assets/long-press/info-icon.svg` and `track-options-button.svg`
+import as `options_info_icon.xml` and `options_track_options_button.xml`.
+Regenerate with `python3 scripts/import-player-assets.py --group long-press`.
+The popup reuses the collections Close button artwork and shared Back and
+transport controls. The six option pills use the supplied artwork at rest and
+switch to a white fill with black text while pressed. Disabled actions use
+muted text and have no click action.
 
 
 ## App drawer redesign
 
 The [drawer and active menu references](screens/app-drawer/re-design/) use five supplied SVGs under `assets/app-drawer/app-drawer-redesign/`. The import script outlines their Inter text and creates the checked-in `drawer_search_bar.xml`, `drawer_app_drawer_menu.xml`, `drawer_app_drawer_menu_active.xml`, `drawer_system_settings_button.xml`, and `drawer_refresh_apps_button.xml` resources. Android package discovery supplies the grid and dock icons. The app-options Pin/Unpin control uses `drawer_pin.xml` and the drawer's Close app drawer control uses the shared Back arrow.
 
-The app-options panel and search dialog use bundled Inter. The app-options Close control uses the shared collections button and its supplied pressed and unpressed assets.
+The app-options panel crops the shared gradient to its original rounded shape.
+The dock uses [dock-redesign01.svg](screens/app-drawer/re-design/dock-redesign01.svg)
+with or without pins, clipped to its existing rounded outline. The importer
+exports the dock at 1760 pixels wide to preserve its elliptical highlight and
+edge details. Regenerate with
+`python3 scripts/import-player-assets.py --group app-drawer --asset dock-redesign01`.
+The panel and search dialog use bundled Inter. Pin, Unpin and App info use the
+shared Track Options button artwork, with a white fill and dark labels and icons
+while pressed. The app-options Close control uses the shared collections button
+and its supplied pressed and unpressed assets.
 
 The importer skips the retired Android Settings, pressed Android Settings, Refresh apps and Search apps SVGs at the root of `assets/app-drawer/`, along with `assets/settings-screen/settings-icon.svg`. Their source artwork remains available for the older design references.
 

@@ -35,6 +35,7 @@ RETIRED_ASSETS = {
     'app-drawer/refresh-apps.svg',
     'app-drawer/search-apps.svg',
     'settings-screen/settings-icon.svg',
+    'track-collections/playlist-button-toggle-on.svg',
 }
 cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
 jars = sorted(str(p) for p in cache.rglob('*.jar') if not p.name.endswith(('-sources.jar', '-javadoc.jar')))
@@ -123,6 +124,18 @@ def import_analog_clock(source):
         print(target.relative_to(ROOT))
 
 
+def export_panel(source, filename, width):
+    # Preserve the transformed elliptical highlight at twice the reference width.
+    target = DEST.parent / 'drawable-nodpi' / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['inkscape', str(source), '--export-type=png',
+                    f'--export-width={width}', f'--export-filename={target}'], check=True)
+    print(target.relative_to(ROOT))
+
+
+if args.group in (None, 'app-drawer') and args.asset in (None, 'dock-redesign01'):
+    export_panel(ROOT / 'design/screens/app-drawer/re-design/dock-redesign01.svg', 'drawer_dock_panel.png', 1760)
+
 assets = ROOT / 'design/assets'
 for source in sorted(assets.rglob('*.svg')):
     # Branding has separate adaptive layers and legacy PNG exports.
@@ -131,13 +144,17 @@ for source in sorted(assets.rglob('*.svg')):
     if source.relative_to(assets).as_posix() in RETIRED_ASSETS:
         continue
     analog_clock = source.parent.parent.name == 'analog-clocks'
-    asset_group = source.parent.parent.name if analog_clock or source.parent.name == 'app-drawer-redesign' else source.parent.name
+    collections_redesign = source.parent == assets / 'track-collections/redesign01'
+    asset_group = source.parent.parent.name if analog_clock or collections_redesign or source.parent.name == 'app-drawer-redesign' else source.parent.name
     if args.group and asset_group != args.group:
         continue
     if args.asset and source.stem != args.asset:
         continue
     if analog_clock:
         import_analog_clock(source)
+        continue
+    if collections_redesign and source.stem == 'panel':
+        export_panel(source, 'collections_panel.png', 1786)
         continue
     if source.parent.name == 'settings-screen' and source.stem == 'Law-gradient':
         # Android vectors cannot preserve the transformed elliptical radial gradients.
@@ -148,6 +165,8 @@ for source in sorted(assets.rglob('*.svg')):
         print(target.relative_to(ROOT))
         continue
     name = source.stem.replace('-', '_')
+    if collections_redesign and name.startswith('button_'):
+        name = f'panel_{name}'
     prefix = {'menu-page': 'menu', 'track-menu': 'track', 'playlists-screen': '', 'track-collections': 'collections', 'folders-screen': 'folder', 'long-press': 'options', 'queue-screen': 'queue', 'settings-screen': 'settings', 'welcome-onboarding': 'welcome', 'library-scan-onboarding': 'scan', 'app-drawer': 'drawer', 'folder-filter': 'folder_filter', 'about-sreen': ''}.get(asset_group, 'player')
     prepared = WORK / f'{prefix}_{source.name}'
     # Outlining text preserves Inter lettering in menu/repeat-one without a runtime SVG library.

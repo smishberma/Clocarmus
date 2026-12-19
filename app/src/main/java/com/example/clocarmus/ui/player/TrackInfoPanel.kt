@@ -27,8 +27,7 @@ internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, scroll: Sc
     val content = trackInfoContent(track, filename, filePath, fileSizeBytes)
     PlayerBackButton(grid, onClose)
     CollectionsButton("Close", grid, 293f, onClick = onClose)
-    Box(grid.place(69f, 304f, 862f, 754f).clip(RoundedCornerShape((80f * grid.scale).dp))
-        .background(Color(0xff333333)))
+    GradientPanelBackground(grid.place(69f, 304f, 862f, 754f))
     Row(grid.place(69f, 326f, 862f, 50f), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.options_info_icon), null, Modifier.size((30f * grid.scale).dp))

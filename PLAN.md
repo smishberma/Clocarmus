@@ -16,6 +16,21 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Add to Playlists and Track Info Panel Redesign
+
+Agreed 2026-12-18 · Implemented. Follow the [redesign mockup](design/screens/track-collections/re-design/track-collections-redesign.png) and use the [supplied SVG assets](design/assets/track-collections/redesign01/).
+
+- Apply `panel.svg` to Add to Playlists from both the main player and Track Options, and to the Track Options and Track info panels wherever they open. Fit the artwork to each panel’s existing bounds. Preserve its contents, scrolling, actions and navigation.
+- Use `button-unpressed.svg` and `button-pressed.svg` for **Create playlist** above Add to Playlists and every existing pill-shaped **Close** button across the app. Restore the resting artwork on release or cancellation. Keep plain-text dialog actions and other pill labels such as **Copy address** in their existing styles.
+- For the main-player button to the right of the volume slider, use `playlist-button-toggle-on.svg` while the panel is open and `playlist-button-toggle-off.svg` when it is closed for a track without playlist membership. Use a 131.25-unit touch target for both and render their artwork at 94.08% of the shared button artwork size. When closed for a track saved to Favorites or a custom playlist, show the existing membership indicator at 109.2 grid units.
+- Use `track-options-button.svg` for the six actions inside Track Options. Preserve the white pressed fill, dark pressed label, and muted disabled labels.
+- Limit the visual changes to these panel backgrounds and buttons. Reuse the existing shared controls and surrounding UI shown in the mockup.
+
+Compared with the redesign on `headunit_a6` (API 23). Checks covered both
+panel entry points, scrolling, playlist creation, all three playlist button
+states, press cancellation, and Close navigation. Captures are in
+`build/visual-comparison/track-panel-redesign/`.
+
 ### Cancel Search on Filtered Browser Screens
 
 Agreed 2026-12-13 · Implemented.
@@ -127,7 +142,7 @@ Agreed 2026-12-07 · Implemented. This reference supersedes earlier player layou
 
 - Use the six-dot Menu glyph on the main player and center it at (139, 106) on the reference grid, aligned with the controls below it. Scale the glyph proportionally to 54.72% of the Back button's visible height and use the shared orange pressed color. Use the same volume slider bounds on the player, menu, and other playback panes, starting at (283, 61) with a size of 434 × 83. Center the main player's Manage playlists button vertically on the volume slider. These header positions take precedence over the redesign image.
 - Preserve the proportional landscape split and existing right-hand-drive pane swap. In the player pane, arrange Track info, Rewind 10 seconds and Repeat down the left side of the artwork at x=139 on the reference grid. Arrange Manage playlists, Queues, Notifications and Shuffle down the right at x=861 so the columns are equally spaced from the artwork. Remove the on-screen Forward 10 seconds button and its touch target.
-- Size the Manage playlists button at 109.2 grid units when closed and 131.25 when open.
+- Use the [Add to Playlists redesign sizes](#add-to-playlists-and-track-info-panel-redesign) for the Manage playlists button.
 - Center Track info at y=233, Queues at y=223, and both Repeat and Shuffle at y=554 on the reference grid.
 - Size the Rewind 10 seconds button at 85.5 grid units.
 - Center Play/Pause in a white circle with a black play or pause symbol. Pressing it changes the whole circle to the shared pressed color. Give it a touch target slightly larger than the visible circle. Bring Previous and Next inward to the reference positions. Use this shared transport layout wherever playback controls appear, including browsers, settings and overlays.
