@@ -37,10 +37,12 @@ RETIRED_ASSETS = {
     'settings-screen/settings-icon.svg',
     'track-collections/playlist-button-toggle-on.svg',
 }
-DRAWER_FOREGROUND_BACKGROUND_IDS = {
-    'search_bar': 'rect307',
-    'system_settings_button': 'rect117-3',
-    'refresh_apps_button': 'rect212',
+FOREGROUND_BACKGROUND_IDS = {
+    ('app-drawer-redesign', 'search_bar'): 'rect307',
+    ('app-drawer-redesign', 'system_settings_button'): 'rect117-3',
+    ('app-drawer-redesign', 'refresh_apps_button'): 'rect212',
+    ('settings-screen', 'customize_button'): 'rect117-3',
+    ('settings-screen', 'reset_all_button'): 'rect212',
 }
 cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
 jars = sorted(str(p) for p in cache.rglob('*.jar') if not p.name.endswith(('-sources.jar', '-javadoc.jar')))
@@ -185,11 +187,11 @@ for source in sorted(assets.rglob('*.svg')):
     # removed. Scripts have no drawable content and are unsupported by Svg2Vector.
     tree = ET.parse(prepared)
     root = tree.getroot()
-    old_drawer_background = DRAWER_FOREGROUND_BACKGROUND_IDS.get(name) if source.parent.name == 'app-drawer-redesign' else None
+    old_background = FOREGROUND_BACKGROUND_IDS.get((source.parent.name, name))
     for parent in root.iter():
         for child in list(parent):
             if child.tag == '{http://www.w3.org/2000/svg}script' or (
-                old_drawer_background is not None and child.get('id') == old_drawer_background
+                old_background is not None and child.get('id') == old_background
             ):
                 parent.remove(child)
     tree.write(prepared, encoding='utf-8', xml_declaration=True)

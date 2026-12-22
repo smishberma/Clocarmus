@@ -1,11 +1,14 @@
 package com.example.clocarmus.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -331,13 +334,11 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             }
             val customizeEnabled = shownPage != "Divider" || settings.dividerType != DividerType.NONE
             val appearance = shownPage.lowercase()
-            Image(painterResource(R.drawable.settings_customize_button), "Customize",
-                grid.place(250f, 596f, 500f, 95f).clip(RoundedCornerShape((32f * s).dp))
-                    .alpha(if (customizeEnabled) 1f else 0.4f)
-                    .clickable(enabled = customizeEnabled, role = Role.Button) { page = "Customize $appearance" })
-            Image(painterResource(R.drawable.settings_reset_all_button), "Reset all",
-                grid.place(250f, 751f, 500f, 95f).clip(RoundedCornerShape((32f * s).dp))
-                    .clickable(role = Role.Button) { prompt = "$appearance-reset" })
+            AppearanceActionButton(grid, "Customize", R.drawable.settings_customize_button, 596f,
+                enabled = customizeEnabled) { page = "Customize $appearance" }
+            AppearanceActionButton(grid, "Reset all", R.drawable.settings_reset_all_button, 751f) {
+                prompt = "$appearance-reset"
+            }
         } else if (shownPage in setOf("Customize background", "Customize clock", "Customize divider")) {
             val backgroundPresets = shownPage == "Customize background" && settings.backgroundType != BackgroundType.ALBUM_ART
             val digitalClock = shownPage == "Customize clock" && settings.clockType == ClockType.DIGITAL
@@ -465,6 +466,24 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     else settings.copy(sources = settings.sources - target, exclusions = settings.exclusions.filterNot { demoFolderTree.source(it)?.id == target }.toSet()))
                 prompt = null
             }) { Text("Remove") } }, dismissButton = { TextButton(onClick = { prompt = null }) { Text(if (target == "add") "Close" else "Cancel") } })
+    }
+}
+
+@Composable
+private fun AppearanceActionButton(
+    grid: PlayerGrid, label: String, @DrawableRes labelArtwork: Int, y: Float,
+    enabled: Boolean = true, onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background = if (pressed) R.drawable.drawer_menu_button_background_pressed
+        else R.drawable.drawer_menu_button_background
+    Box(grid.place(250f, y, 500f, 95f).clip(RoundedCornerShape((42f * grid.scale).dp))
+        .alpha(if (enabled) 1f else 0.4f)
+        .clickable(interactionSource = interaction, indication = null,
+            enabled = enabled, role = Role.Button, onClick = onClick)) {
+        Image(painterResource(background), null, Modifier.matchParentSize())
+        Image(painterResource(labelArtwork), label, Modifier.matchParentSize())
     }
 }
 

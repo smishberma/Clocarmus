@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -85,8 +86,18 @@ private fun CollectionMembershipRow(grid: PlayerGrid, name: String, checked: Boo
 }
 
 @Composable
-internal fun GradientPanelBackground(modifier: Modifier, contentScale: ContentScale = ContentScale.FillBounds) {
-    Image(painterResource(R.drawable.collections_panel), null, modifier, contentScale = contentScale)
+internal fun GradientPanelBackground(
+    modifier: Modifier, contentScale: ContentScale = ContentScale.FillBounds,
+    alignment: Alignment = Alignment.Center
+) {
+    Image(painterResource(R.drawable.collections_panel), null, modifier, alignment = alignment, contentScale = contentScale)
+}
+
+@Composable
+internal fun GradientButtonBackground(modifier: Modifier) {
+    // Keep the upper-right highlight and crop out the source panel's rounded corners.
+    GradientPanelBackground(modifier, contentScale = ContentScale.Crop,
+        alignment = BiasAlignment(horizontalBias = 0f, verticalBias = -0.7f))
 }
 
 @Composable

@@ -221,8 +221,11 @@ The references under `screens/settings-screen/01-settings-redesigned-drop-down-c
 `02-settings-redesigned-drop-down-expanded.png` and `03-settings-customize-solid-colors.png`
 replace the tabbed background selector. The supplied `drop-down.svg`, `customize-button.svg`
 and `reset-all-button.svg` are imported as `settings_drop_down.xml`,
-`settings_customize_button.xml` and `settings_reset_all_button.xml`, preserving outlined
-Inter labels. Regenerate with `python3 scripts/import-player-assets.py --group settings-screen --asset STEM`
+`settings_customize_button.xml` and `settings_reset_all_button.xml`. The two
+action vectors keep the outlined Inter labels. Customize and Reset all use the
+shared 500 × 95 edge-highlight artwork behind the labels in Background, Clock
+and Divider.
+Regenerate with `python3 scripts/import-player-assets.py --group settings-screen --asset STEM`
 for each of those three stems. Existing radio and preset-gradient assets remain in use.
 The Law preset appears directly below Modern and uses `assets/settings-screen/Law-gradient.svg`.
 Regenerate it with `python3 scripts/import-player-assets.py --group settings-screen --asset Law-gradient`.
@@ -306,7 +309,8 @@ against the same layout reference.
 
 ## Folder filtering
 
-Regenerate the four supplied Filter vectors with
+The Filter Enable pill crops the Track Info panel's upper-right gradient to
+its rounded outline. The pill shows a white fill while pressed. Regenerate the Filter vectors with
 `python3 scripts/import-player-assets.py --group folder-filter`. Compare the Filter
 surfaces with `scripts/compare-main-player.py --screen folder-filter-enabled --install`.
 The same script accepts `folder-filter-disabled`, `folder-filter-active` and
