@@ -111,7 +111,7 @@ private fun ClassicClockFace(minuteOfDay: () -> Int, second: () -> Int) {
 private val clearMinimalPivot = TransformOrigin(0.499518f, 0.499489f)
 
 @Composable
-private fun ClearMinimalClockFace(minuteOfDay: () -> Int, second: () -> Int) {
+internal fun ClearMinimalClockFace(minuteOfDay: () -> Int, second: () -> Int) {
     Image(painterResource(R.drawable.analog_clock_clear_face), null, Modifier.fillMaxSize())
     // The source hour hand points just left of 6, the minute hand toward 9,
     // and the red second hand toward 12.
@@ -121,12 +121,12 @@ private fun ClearMinimalClockFace(minuteOfDay: () -> Int, second: () -> Int) {
     ClockHand(R.drawable.analog_clock_clear_minute_hand, pivot = clearMinimalPivot) {
         minuteOfDay() % 60 * 6f + 90.06f
     }
-    ClockHand(R.drawable.analog_clock_clear_second_hand, pivot = clearMinimalPivot) { second() * 6f }
     Image(painterResource(R.drawable.analog_clock_clear_center_dot), null, Modifier.fillMaxSize())
+    ClockHand(R.drawable.analog_clock_clear_second_hand, pivot = clearMinimalPivot) { second() * 6f }
 }
 
 @Composable
-private fun DetailedClockFace(minuteOfDay: () -> Int, second: () -> Int) {
+internal fun DetailedClockFace(minuteOfDay: () -> Int, second: () -> Int) {
     val resources = LocalContext.current.resources
     val dial by produceState<ImageBitmap?>(null, resources) {
         value = withContext(Dispatchers.IO) {
@@ -135,11 +135,11 @@ private fun DetailedClockFace(minuteOfDay: () -> Int, second: () -> Int) {
     }
     val dialImage = dial ?: return
     Image(dialImage, null, Modifier.fillMaxSize())
-    // The center dot is at the viewport midpoint. The source hands point near 6, 12, and 9.
+    // The center dot is at the viewport midpoint. The source hands point near 6, 9, and 12.
     ClockHand(R.drawable.analog_clock_detailed_hour_hand) { minuteOfDay() % 720 * 0.5f - 171.21f }
-    ClockHand(R.drawable.analog_clock_detailed_second_hand) { second() * 6f }
-    Image(painterResource(R.drawable.analog_clock_detailed_center_dot), null, Modifier.fillMaxSize())
     ClockHand(R.drawable.analog_clock_detailed_minute_hand) { minuteOfDay() % 60 * 6f + 90.06f }
+    Image(painterResource(R.drawable.analog_clock_detailed_center_dot), null, Modifier.fillMaxSize())
+    ClockHand(R.drawable.analog_clock_detailed_second_hand) { second() * 6f }
 }
 
 @Composable
