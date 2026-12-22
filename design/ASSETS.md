@@ -93,7 +93,7 @@ For future button assets in Inkscape, resize the page to the drawing or selected
 
 ## Track menu assets
 
-The supplied `assets/track-menu/search.svg`, `scroll-pill.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill.xml`, and `track_play_indicator.xml`. Search retains its square canvas; the pill retains its original 2.9479708:9.6478851 proportions. Both use `ContentScale.Fit` and the same uniform scale as the rest of the screen. The rail, selected-row background, and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors.
+The supplied `assets/track-menu/search.svg`, `scroll-pill.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill.xml`, and `track_play_indicator.xml`. Search retains its square canvas; the pill retains its original 2.9479708:9.6478851 proportions. Both use `ContentScale.Fit` and the same uniform scale as the rest of the screen. The rail, selected-row background, and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors. The importer outlines the lettering in `shuffle-all-button.svg` and exports the entire control as `track_shuffle_all_button.xml`. It also generates the orange `track_shuffle_all_button_pressed.xml` using the same fill as the pressed Close button.
 
 ```sh
 python3 scripts/import-player-assets.py --group track-menu
@@ -126,7 +126,7 @@ The heading reuses `menu_playlists.xml`. The built-in heart and recent-history g
 ## Add to Playlists, Track Options, and Track Info panels
 
 The [panel redesign artwork](assets/track-collections/redesign01/) supplies the
-background for these panels and the drawer's app-options popup, the resting and
+background for these panels and the drawer's search and app-options panels, the resting and
 pressed artwork for **Create playlist** and pill-shaped **Close** actions, and
 the open and closed main-player playlist icons with matching viewports and
 display sizes. A closed button still
@@ -138,7 +138,8 @@ original pill artwork.
 Regenerate with `python3 scripts/import-player-assets.py --group track-collections`.
 The panel exports to `drawable-nodpi/collections_panel.png` at twice the reference
 width to preserve its elliptical highlight. Track Options and the drawer's
-app-options popup crop the gradient to their original rounded outlines. The
+app-options popup crop the gradient to their original rounded outlines. The drawer
+search panel fits the artwork to its current bounds as the keyboard opens or closes. The
 other redesigned assets import as vectors.
 Use `scripts/compare-main-player.py --screen collections-custom --install`
 to compare against the [redesign mockup](screens/track-collections/re-design/track-collections-redesign.png).
@@ -170,6 +171,10 @@ uses the Close button's orange fill. Android package
 discovery supplies the grid and dock icons. The app-options Pin/Unpin control
 uses `drawer_pin.xml` and the drawer's Close app drawer control uses the shared
 Back arrow.
+
+The drawer search's Clear and Close buttons share
+`search-action-background.svg` at their 380 × 79 bounds. The importer
+generates an orange pressed variant from the same outline.
 
 The app-options panel crops the shared gradient to its original rounded shape.
 The dock uses [dock-redesign01.svg](screens/app-drawer/re-design/dock-redesign01.svg)

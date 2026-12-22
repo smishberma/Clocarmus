@@ -881,6 +881,69 @@ class PlaybackTest : InstrumentationTestCase() {
         await { !controller.playingState.value && controller.notice?.contains("No available tracks") == true }
     }
 
+    fun testShuffleAllReplacesTheActivePassAndUsesOpeningFreshness() {
+        val ids = library.state.value.tracks.map { it.id }
+        val source = ShuffleCollection(kind = "all")
+        main { controller.shuffleAll(ids, source) }
+        await { controller.positionState.value > .25f }
+        lateinit var firstPass: TrackQueue
+        main {
+            firstPass = controller.queueState.value
+            assertTrue(controller.shuffleState.value)
+            controller.queueState.value = firstPass.copy(stopAfterId = firstPass.currentId)
+            controller.shuffleAll(ids, source)
+        }
+        await { controller.queueState.value.currentId != firstPass.currentId && controller.positionState.value > .25f }
+        lateinit var nextPass: TrackQueue
+        main {
+            nextPass = controller.queueState.value
+            assertTrue(controller.playingState.value)
+            assertTrue(controller.shuffleState.value)
+            assertFalse(firstPass.current?.trackId == nextPass.current?.trackId)
+            assertEquals(ids.toSet(), nextPass.entries.map { it.trackId }.toSet())
+            assertEquals(ids, nextPass.originalEntries.map { it.trackId })
+            assertEquals(0, nextPass.currentIndex)
+            assertTrue(nextPass.consumedIds.isEmpty())
+            assertNull(nextPass.stopAfterId)
+        }
+        await { PlaybackStore(context).load()?.shuffleSession?.generated == nextPass.entries.map { it.trackId } }
+    }
+
+    fun testShuffleAllRevalidatesTheScopeAndPauseSupersedesPreparation() {
+        nestedTracks = true
+        library.refresh()
+        await { library.state.value.records.any { it.paths.any { path -> path.directories.isNotEmpty() } } &&
+            !library.state.value.summary.running }
+        val records = library.state.value.records
+        val ids = records.map { it.id }
+        val first = records.first { it.filename == "First.wav" }
+        val second = records.first { it.filename == "Second.wav" }
+        val path = first.paths.single()
+        runBlocking { library.applyFolderFilter(FolderFilter(path.source, true).checkBranch(path.directories, false)) }
+        main { controller.shuffleAll(ids, ShuffleCollection(kind = "all", query = "First")) }
+        await { controller.notice?.contains("No available tracks") == true }
+        main { assertTrue(controller.queueState.value.entries.isEmpty()) }
+        val source = ShuffleCollection(kind = "all", query = "Second")
+        main { controller.shuffleAll(ids, source) }
+        await { controller.positionState.value > .25f }
+        lateinit var previousPass: TrackQueue
+        val gate = CompletableDeferred<Unit>()
+        val calls = shuffleCalls
+        main {
+            previousPass = controller.queueState.value
+            assertEquals(listOf(second.id), previousPass.entries.map { it.trackId })
+            shuffleGate = gate
+            controller.shuffleAll(ids, source)
+        }
+        await { shuffleCalls > calls }
+        main { controller.pause(); gate.complete(Unit) }
+        instrumentation.waitForIdleSync()
+        main {
+            assertEquals(previousPass, controller.queueState.value)
+            assertFalse(controller.playingState.value)
+        }
+    }
+
     fun testConsumptionOriginalOrderAndGeneratedHistorySurviveRestoration() {
         val ids = library.state.value.tracks.map { it.id }
         val source = ShuffleCollection(kind = "all")

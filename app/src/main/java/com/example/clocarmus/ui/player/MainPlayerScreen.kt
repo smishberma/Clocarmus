@@ -345,6 +345,12 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         val excludedIds = librarySnapshot.filteredOutIds
         if (excludedIds.isEmpty()) tracks else tracks.filterNot { it.id in excludedIds }
     }
+    val hasPlayableTracks = remember(visibleTracks, trackQuery, librarySnapshot.tracksById) {
+        visibleTracks.any { displayed ->
+            val track = if (fixture) displayed else librarySnapshot.tracksById[displayed.id]
+            track?.available == true && track.title.contains(trackQuery, ignoreCase = true)
+        }
+    }
     var previousTrackQuery by rememberSaveable { mutableStateOf(trackQuery) }
     LaunchedEffect(trackResults?.query) {
         val completedQuery = trackResults?.query ?: return@LaunchedEffect
@@ -687,11 +693,26 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         }
                                     }
                                 } else if (displayed.root == PlayerPaneRoot.TRACKS) {
+                                    val source = remember(trackResults?.query) {
+                                        ShuffleCollection(kind = "all", query = trackResults?.query.orEmpty())
+                                    }
                                     TrackMenuPane(grid, visibleTracks, selectedTrackId, playing, trackScroll, trackQuery,
                                         onQuery = { trackQuery = it },
                                         onSearchVisibilityChanged = reportSearch,
                                         onSearchEdited = { browsingReturn.cancel() },
-                                        onBack = goBack, onSelect = { selectTrack(it, visibleTracks, ShuffleCollection(kind = "all", query = trackResults?.query.orEmpty())) },
+                                        onBack = goBack, onSelect = { selectTrack(it, visibleTracks, source) },
+                                        onShuffleAll = if (hasPlayableTracks && trackResults?.query == trackQuery) ({
+                                            val ids = visibleTracks.map { it.id }
+                                            if (fixture) {
+                                                val first = visibleTracks.filter { it.available }.random()
+                                                shuffle = true
+                                                queue = TrackQueue.fromTracks(ids, first.id, shuffle = true)
+                                                position = 0f
+                                                playing = true
+                                                recordDemoStart(first)
+                                            } else playback!!.shuffleAll(ids, source)
+                                            returnToPlayer()
+                                        }) else null,
                                         emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && allTracks.isEmpty() && !appliedFilter.enabled) "Add music folders in Settings" else "No matching tracks")
                                 }
                                 if (displayed.root == PlayerPaneRoot.MENU) {

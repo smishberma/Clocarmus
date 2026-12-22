@@ -58,6 +58,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.example.clocarmus.ui.theme.InterFontFamily
 import org.json.JSONArray
@@ -349,13 +350,17 @@ internal fun AppDrawer(
             LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
             val top = if (keyboardHeight > 0f) 150f else 240f
             val bottom = minOf(1100f, availableHeight - 40f).coerceAtLeast(top + 250f)
-            Box(grid.place(70f, top, 860f, bottom - top).clip(RoundedCornerShape((56f * grid.scale).dp)).background(Color(0xff333333)))
-            BasicTextField(query, { query = it }, grid.place(110f, top + 30f, 780f, 90f).background(Color(0xff555555), RoundedCornerShape((24f * grid.scale).dp))
+            GradientPanelBackground(grid.place(70f, top, 860f, bottom - top))
+            BasicTextField(query, { query = it }, grid.place(110f, top + 30f, 780f, 90f).background(Color.White, RoundedCornerShape((24f * grid.scale).dp))
                 .padding((16f * grid.scale).dp).focusRequester(focus).semantics { contentDescription = "App name" },
-                singleLine = true, textStyle = TextStyle(color = Color.White, fontFamily = InterFontFamily, fontSize = (34f * grid.scale).sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), decorationBox = { field ->
-                    if (query.isEmpty()) PlayerLabel("Search apps", Modifier.fillMaxSize(), 34f * grid.scale, alignment = Alignment.CenterStart, color = Color.LightGray)
-                    field()
+                singleLine = true, textStyle = TextStyle(color = Color.Black, fontFamily = InterFontFamily,
+                    fontSize = (34f * grid.scale).sp, textAlign = TextAlign.Left),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.Black), decorationBox = { field ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (query.isEmpty()) PlayerLabel("Search apps", Modifier.fillMaxWidth(), 34f * grid.scale,
+                            alignment = Alignment.CenterStart, color = Color.Black)
+                        Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() }
+                    }
                 })
             val results = apps.orEmpty().filter { drawerNameMatches(it.label, query) }.distinctBy { it.component }
             LazyColumn(grid.place(110f, top + 150f, 780f, bottom - top - 190f), state = searchScroll) {
@@ -371,8 +376,8 @@ internal fun AppDrawer(
                     }
                 }
             }
-            DrawerPill(grid, "Clear", 90f, top - 110f, 380f) { query = "" }
-            PanelButton("Close", grid.place(530f, top - 110f, 380f, 79f), 34f * grid.scale, onClick = ::closeSearch)
+            DrawerSearchAction(grid, "Clear", 90f, top - 110f) { query = "" }
+            DrawerSearchAction(grid, "Close", 530f, top - 110f, onClick = ::closeSearch)
         } else {
             val identity = options!!
             val app = snapshot?.appsById?.get(identity)
@@ -386,7 +391,7 @@ internal fun AppDrawer(
                 (if (app == null) 30f else 34f) * grid.scale, marquee = true)
             if (isPinned || app != null) {
                 DrawerPill(grid, if (isPinned) "Unpin" else "Pin", 408f, if (app == null) 529f else 455f, 404f,
-                    enabled = catalog?.pinsLoaded == true, icon = R.drawable.drawer_pin, useOptionArtwork = true) {
+                    enabled = catalog?.pinsLoaded == true, icon = R.drawable.drawer_pin) {
                     if (isPinned) catalog?.unpin(identity) else catalog?.togglePin(identity)
                     options = null
                     closeSearch()
@@ -394,7 +399,7 @@ internal fun AppDrawer(
                 }
             }
             if (app != null) {
-                DrawerPill(grid, "App info", 408f, 545f, 404f, icon = R.drawable.options_info_icon, useOptionArtwork = true) {
+                DrawerPill(grid, "App info", 408f, 545f, 404f, icon = R.drawable.options_info_icon) {
                     launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.component.packageName}")))
                 }
             }
@@ -541,30 +546,28 @@ internal fun Modifier.observeCompletedTaps(
     }
 
 @Composable
+private fun DrawerSearchAction(grid: PlayerGrid, label: String, x: Float, y: Float, onClick: () -> Unit) {
+    PanelButton(label, grid.place(x, y, 380f, 79f), 34f * grid.scale,
+        R.drawable.drawer_search_action_background, R.drawable.drawer_search_action_background_pressed, onClick)
+}
+
+@Composable
 private fun DrawerPill(
     grid: PlayerGrid, label: String, x: Float, y: Float, width: Float,
-    enabled: Boolean = true, icon: Int? = null, useOptionArtwork: Boolean = false, action: () -> Unit
+    enabled: Boolean = true, icon: Int, action: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val fill = when {
-        pressed -> Color.White
-        useOptionArtwork -> Color.Transparent
-        else -> Color(0xff707070)
-    }
     Box(grid.place(x, y, width, 79f).clip(RoundedCornerShape(percent = 50))
-        .background(fill)
+        .background(if (pressed) Color.White else Color.Transparent)
         .alpha(if (enabled) 1f else .5f)
         .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action)) {
-        if (useOptionArtwork && !pressed) OptionButtonArtwork(Modifier.matchParentSize())
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (icon == null) Arrangement.Center else Arrangement.Start) {
-            if (icon != null) {
-                Spacer(Modifier.width((30f * grid.scale).dp))
-                Image(painterResource(icon), null, Modifier.size((30f * grid.scale).dp),
-                    colorFilter = ColorFilter.tint(if (pressed) Color.Black else Color.White))
-                Spacer(Modifier.width((18f * grid.scale).dp))
-            }
+        if (!pressed) OptionButtonArtwork(Modifier.matchParentSize())
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width((30f * grid.scale).dp))
+            Image(painterResource(icon), null, Modifier.size((30f * grid.scale).dp),
+                colorFilter = ColorFilter.tint(if (pressed) Color.Black else Color.White))
+            Spacer(Modifier.width((18f * grid.scale).dp))
             PlayerLabel(label, Modifier.height((60f * grid.scale).dp), 34f * grid.scale, bold = true,
                 color = if (pressed) Color.Black else Color.White)
         }

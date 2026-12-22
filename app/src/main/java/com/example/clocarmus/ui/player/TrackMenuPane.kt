@@ -93,13 +93,27 @@ internal fun TrackMenuPane(
     grid: PlayerGrid, tracks: List<TrackMenuEntry>, selectedId: String?, playing: Boolean,
     scroll: LazyListState, query: String, onQuery: (String) -> Unit,
     onSearchVisibilityChanged: (Boolean) -> Unit, onSearchEdited: () -> Unit,
-    onBack: () -> Unit, onSelect: (String) -> Unit, artist: String? = null, emptyMessage: String = "No matching tracks"
+    onBack: () -> Unit, onSelect: (String) -> Unit, artist: String? = null, emptyMessage: String = "No matching tracks",
+    onShuffleAll: (() -> Unit)? = null
 ) = BrowserPane(grid, remember(tracks) { object : AbstractList<BrowserRow>() {
     override val size get() = tracks.size
     override fun get(index: Int) = tracks[index].let { BrowserRow(it.id, it.title, "${it.artist} - ${it.album}") }
 } },
     selectedId, playing, scroll, query, onQuery, onSearchVisibilityChanged, onSearchEdited,
-    onBack, onSelect, subtitle = artist?.uppercase(java.util.Locale.ROOT), trackRows = true, emptyMessage = emptyMessage)
+    onBack, onSelect, subtitle = artist?.uppercase(java.util.Locale.ROOT), trackRows = true, emptyMessage = emptyMessage,
+    listTop = if (onShuffleAll == null) 293f else 282f,
+    scrollbarTop = if (onShuffleAll == null) null else 282f,
+    listHeaderHeight = 128f, listHeader = onShuffleAll?.let { shuffleAll ->
+        {
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val artwork = if (pressed) R.drawable.track_shuffle_all_button_pressed else R.drawable.track_shuffle_all_button
+            Image(painterResource(artwork), "Shuffle all",
+                Modifier.offset(x = (150f * grid.scale).dp).size((594f * grid.scale).dp, (98f * grid.scale).dp)
+                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = shuffleAll),
+                contentScale = ContentScale.FillBounds)
+        }
+    })
 
 internal const val SEARCH_ICON_SCALE = 0.66f
 private const val BROWSER_SEARCH_TARGET_SIZE = 87f
@@ -180,7 +194,9 @@ internal fun BrowserPane(
     folderRowGap: Float = 42f,
     scrollbarTop: Float? = null,
     listTop: Float = if (showSearch) 293f else 303f,
-    cancelSearchTop: Float = if (subtitle == null) 244f else BROWSER_ACTION_PILL_SUBTITLE_TOP
+    cancelSearchTop: Float = if (subtitle == null) 244f else BROWSER_ACTION_PILL_SUBTITLE_TOP,
+    listHeaderHeight: Float = 0f,
+    listHeader: (@Composable () -> Unit)? = null
 ) {
     val trackOptions = LocalTrackOptions.current
     val titles = remember(rows) { object : AbstractList<String>() {
@@ -239,10 +255,11 @@ internal fun BrowserPane(
     val compactHeight = with(density) { (98f * grid.scale).dp.roundToPx() }
     val gap = with(density) { ((if (folderRows) folderRowGap else 14f) * grid.scale).dp.roundToPx() }
     val viewport = with(density) { (listHeight * grid.scale).dp.roundToPx() }
-    val geometry = remember(rows, folderRows, rowHeight, compactHeight, gap) {
+    val headerHeight = if (listHeader == null) 0 else with(density) { (listHeaderHeight * grid.scale).dp.roundToPx() }
+    val geometry = remember(rows, folderRows, rowHeight, compactHeight, gap, headerHeight) {
         BrowserListGeometry(IntArray(rows.size) { index ->
             if (folderRows && rows[index].subtitle.isEmpty()) compactHeight else rowHeight
-        }, gap)
+        }, gap, headerHeight)
     }
     val rowContent: @Composable (BrowserRow, Boolean, Boolean, (Int) -> Boolean) -> Unit =
         { row, lifted, rowInteractive, moveBy ->
@@ -312,6 +329,9 @@ internal fun BrowserPane(
         )
     } else {
         LazyColumn(listModifier, state = scroll) {
+            if (listHeader != null) item(key = "browser:list-header") {
+                Box(Modifier.fillMaxWidth().height((listHeaderHeight * grid.scale).dp)) { listHeader() }
+            }
             items(rows.size, key = { rows[it].id }) { index ->
                 Column {
                     rowContent(rows[index], false, true) { false }

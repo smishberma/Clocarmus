@@ -218,10 +218,15 @@ for source in sorted(assets.rglob('*.svg')):
         # Compose parses these attributes on API 23 as well; platform-only lint cannot infer that.
         xml = xml.replace('<vector ', '<!-- Loaded with Compose painterResource; gradient/fillType verified on API 23. -->\n<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedAttribute" ', 1)
     target.write_text(xml)
-    if asset_group == 'app-drawer' and name == 'menu_button_background':
-        # Use the Close button's pressed fill with the same drawer button paths and highlights.
+    resting_fill = {
+        ('app-drawer', 'menu_button_background'): '#222233',
+        ('app-drawer', 'search_action_background'): '#2a2a3c',
+        ('track-menu', 'shuffle_all_button'): '#222233',
+    }.get((asset_group, name))
+    if resting_fill is not None:
+        # Use the Close button's pressed fill and preserve the supplied paths and highlights.
         pressed = target.with_name(f'{target.stem}_pressed.xml')
-        pressed.write_text(xml.replace('android:fillColor="#222233"', 'android:fillColor="#944e20"', 1))
+        pressed.write_text(xml.replace(f'android:fillColor="{resting_fill}"', 'android:fillColor="#944e20"', 1))
         print(pressed.relative_to(ROOT))
     if name == 'no_album_art':
         (DEST.parent / 'drawable-nodpi/player_no_album_art.png').unlink(missing_ok=True)

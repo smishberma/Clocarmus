@@ -39,10 +39,13 @@ internal class PlaybackController(
     private var initialSelectionRequested = false
     private var initialSelectionCancelled = false
     private var initialSelectionJob: Job? = null
+    private var shuffleAllJob: Job? = null
 
-    private fun cancelInitialSelection() {
+    private fun cancelPendingPlaybackRequest() {
         initialSelectionCancelled = true
         initialSelectionJob?.cancel()
+        shuffleAllJob?.cancel()
+        shuffleAllJob = null
     }
 
     /** A process-only, one-shot handoff from successful setup; never an autoplay request. */
@@ -158,7 +161,7 @@ internal class PlaybackController(
             override var value: T
                 get() = backing.value
                 set(next) {
-                    if (!reporting && !restoring) cancelInitialSelection()
+                    if (!reporting && !restoring) cancelPendingPlaybackRequest()
                     val old = backing.value
                     if (old == next) return
                     backing.value = next
@@ -372,7 +375,7 @@ internal class PlaybackController(
 
     /** Browser selection captures an unshuffled snapshot; ordering work belongs to this owner. */
     fun selectCollection(ids: List<String>, selected: String, source: ShuffleCollection = ShuffleCollection()) {
-        cancelInitialSelection()
+        cancelPendingPlaybackRequest()
         if (selected !in ids || !available(selected)) { notice = "Track unavailable"; return }
         artworkSelection = ArtworkSelectionTiming(artworkSelection.revision + 1)
         settingCollection = true
@@ -398,7 +401,68 @@ internal class PlaybackController(
         schedule()
     }
 
-    private fun bindCollection(source: ShuffleCollection, snapshot: List<String>) {
+    /** Start a complete generated pass, with no user-selected opening. */
+    fun shuffleAll(ids: List<String>, source: ShuffleCollection) {
+        val tracks = library.state.value.tracksById
+        if (ids.none { id -> tracks[id]?.let { it.available && it.title.contains(source.query, true) } == true }) {
+            notice = "No available tracks in this collection."
+            return
+        }
+        pause()
+        shuffleAllJob = scope.launch {
+            try {
+                restorationReady.await()
+                val key = source.key
+                val history = pendingHistories[key]
+                    ?: if (key == collection.key && generatedRevision > 0) ShuffleHistory(generatedOrder, generatedRevision)
+                    else withContext(Dispatchers.IO) { writeMutex.withLock { store.loadHistoryRecord(key) } }
+                val audible = lastAudible
+                while (true) {
+                    val snapshot = library.state.value
+                    val input = withContext(Dispatchers.Default) {
+                        val members = ids.mapNotNull(snapshot.tracksById::get).filter { it.title.contains(source.query, true) }
+                        ShufflePreparationInput(TrackQueue(), ShufflePreparationKind.PASS,
+                            members.filter { it.available }.mapTo(HashSet()) { it.id }, history.order, audible,
+                            TrackQueue.fromTracks(members.map { it.id }, null).entries)
+                    }
+                    val entries = if (input.available.isEmpty()) emptyList() else shuffleGenerator(input)
+                    currentCoroutineContext().ensureActive()
+                    if (library.state.value !== snapshot) continue
+                    if (entries.isEmpty()) {
+                        notice = "No available tracks in this collection."
+                        return@launch
+                    }
+                    if (pendingHistories.size >= 8 && key !in pendingHistories) {
+                        notice = "Shuffle history storage is unavailable. Free storage and try again."
+                        return@launch
+                    }
+                    shuffleAllJob = null
+                    val originals = input.sourceEntries
+                    settingCollection = true
+                    bindCollection(source, originals.map { it.trackId }, history)
+                    shuffleState.value = true
+                    queue = TrackQueue(entries, entries.first().id, originalEntries = originals)
+                    settingCollection = false
+                    orderingRequested = false
+                    commitGenerated(entries)
+                    position = 0f
+                    shuffleSuspended = false
+                    playing = true
+                    schedule()
+                    return@launch
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                notice = "Shuffle could not be prepared. The current queue was kept."
+            } finally {
+                if (shuffleAllJob === currentCoroutineContext()[Job]) shuffleAllJob = null
+            }
+        }
+    }
+
+    private fun bindCollection(source: ShuffleCollection, snapshot: List<String>, history: ShuffleHistory? = null) {
         collectionEpoch++
         collection = source
         retained = snapshot
@@ -413,7 +477,7 @@ internal class PlaybackController(
         invalidateShuffle()
         val epoch = collectionEpoch
         historyJob?.cancel()
-        val pending = pendingHistories[source.key]
+        val pending = history ?: pendingHistories[source.key]
         historyJob = scope.launch {
             val result = if (pending != null) Result.success(pending) else
                 withContext(Dispatchers.IO) { runCatching { writeMutex.withLock { store.loadHistoryRecord(source.key) } } }
@@ -614,7 +678,7 @@ internal class PlaybackController(
     }
 
     fun play() {
-        cancelInitialSelection()
+        cancelPendingPlaybackRequest()
         if (!loaded) { playAfterLoad = true; return }
         if (queue.current == null) { notice = "Select a track to start playback."; return }
         if (!available(queue.current!!.trackId)) { notice = "Track unavailable"; return }
@@ -650,9 +714,9 @@ internal class PlaybackController(
         playing = true
         schedule()
     }
-    fun pause() { cancelInitialSelection(); playAfterLoad = false; allowPausedAdvance = false; shuffleSuspended = true; invalidateShuffle(); playing = false; checkpoint(); host?.publish() }
+    fun pause() { cancelPendingPlaybackRequest(); playAfterLoad = false; allowPausedAdvance = false; shuffleSuspended = true; invalidateShuffle(); playing = false; checkpoint(); host?.publish() }
     fun selectOccurrence(id: String) {
-        cancelInitialSelection()
+        cancelPendingPlaybackRequest()
         val occurrence = queue.entries.firstOrNull { it.id == id } ?: return
         if (!available(occurrence.trackId)) { notice = "Track unavailable"; return }
         orderingRequested = false
@@ -666,7 +730,7 @@ internal class PlaybackController(
     fun step(direction: Int) = advance(direction, transport = true)
 
     private fun advance(direction: Int, transport: Boolean) {
-        cancelInitialSelection()
+        cancelPendingPlaybackRequest()
         if (queue.current == null) return
         if (direction < 0) { orderingRequested = false; remainderAdvancePending = false; invalidateShuffle() }
         if (direction > 0 && orderingRequested) {

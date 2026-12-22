@@ -95,25 +95,23 @@ internal fun CollectionsButton(
     originalArtwork: Boolean = false, onClick: () -> Unit
 ) {
     PanelButton(label.uppercase(java.util.Locale.ROOT), grid.place(x, y, 419f, 113f),
-        36f * grid.scale, contentScale = ContentScale.Fit, originalArtwork = originalArtwork, onClick = onClick)
+        36f * grid.scale,
+        restingArtwork = if (originalArtwork) R.drawable.collections_button_unpressed else R.drawable.collections_panel_button_unpressed,
+        pressedArtwork = if (originalArtwork) R.drawable.collections_button_pressed else R.drawable.collections_panel_button_pressed,
+        onClick = onClick)
 }
 
 @Composable
 internal fun PanelButton(
     label: String, modifier: Modifier, textSize: Float,
-    contentScale: ContentScale = ContentScale.FillBounds,
-    originalArtwork: Boolean = false, onClick: () -> Unit
+    restingArtwork: Int, pressedArtwork: Int, onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val artwork = if (originalArtwork) {
-        if (pressed) R.drawable.collections_button_pressed else R.drawable.collections_button_unpressed
-    } else {
-        if (pressed) R.drawable.collections_panel_button_pressed else R.drawable.collections_panel_button_unpressed
-    }
+    val artwork = if (pressed) pressedArtwork else restingArtwork
     Box(modifier.clip(RoundedCornerShape(percent = 50))
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)) {
-        Image(painterResource(artwork), null, Modifier.fillMaxSize(), contentScale = contentScale)
+        Image(painterResource(artwork), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         PlayerLabel(label, Modifier.fillMaxSize(), textSize, bold = true)
     }
 }

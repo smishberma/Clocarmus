@@ -16,12 +16,27 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Shuffle All in All Tracks
+
+Agreed 2026-12-22 · Implemented.
+
+- Place **Shuffle all** above the first track in the All Tracks list. The button scrolls with the tracks. Follow the [mockup](design/screens/track-screen/track-screen-shuffle-all-button.png) and use the [supplied button artwork](design/assets/track-menu/shuffle-all-button.svg).
+- While pressed, use the same orange fill as **Close**. Restore the resting artwork on release or cancellation.
+- Use the full All Tracks collection within the active library filters. When a search is applied, limit playback to matching results. Hide the button whenever the current scope contains no playable tracks, including zero matches.
+- Every tap replaces the queue with a fresh Genuine Shuffle session for that scope, even when shuffle is already enabled. Enable shuffle, start playback immediately from a randomly chosen playable track and return directly to the main player without waiting for the browsing timeout.
+
+Compared the button with the supplied mockup on `headunit_a6` (API 23).
+Verified the orange pressed fill, drag cancellation, and release on the same emulator.
+Regression coverage includes scrolling, applied search, zero matches, folder
+filters, repeated taps, and canceling pending preparation with Pause.
+
 ### Add to Playlists and Track Info Panel Redesign
 
 Agreed 2026-12-18 · Implemented. Follow the [redesign mockup](design/screens/track-collections/re-design/track-collections-redesign.png) and use the [supplied SVG assets](design/assets/track-collections/redesign01/).
 
 - Apply `panel.svg` to Add to Playlists from both the main player and Track Options, and to the Track Options and Track info panels wherever they open. Fit the artwork to each panel’s existing bounds. Preserve its contents, scrolling, actions and navigation.
 - Use `button-unpressed.svg` and `button-pressed.svg` for **Create playlist** above Add to Playlists and every existing pill-shaped **Close** button across the app. Restore the resting artwork on release or cancellation. Keep plain-text dialog actions and other pill labels such as **Copy address** in their existing styles.
+- Fit the shared `panel.svg` artwork to the app drawer search panel as the keyboard opens and closes. Use a white search field with black text, placeholder, and caret. Align the input and placeholder to the left and center them vertically. Above the search field, **Clear** and **Close** share artwork proportioned to their 380 × 79 bounds and turn orange while pressed.
 - For the main-player button to the right of the volume slider, use `playlist-button-toggle-on.svg` while the panel is open and `playlist-button-toggle-off.svg` when it is closed for a track without playlist membership. Use a 131.25-unit touch target for both and render their artwork at 94.08% of the shared button artwork size. When closed for a track saved to Favorites or a custom playlist, show the existing membership indicator at 109.2 grid units.
 - Use `track-options-button.svg` for the six actions inside Track Options. Preserve the white pressed fill, dark pressed label, and muted disabled labels.
 - Limit the visual changes to these panel backgrounds and buttons. Reuse the existing shared controls and surrounding UI shown in the mockup.

@@ -14,6 +14,12 @@ album identity, genre, playlist ID, folder, and search scope/query. Query casing
 normalizes collection identity; changing browser UI state does not retarget playback.
 Collection identity is independent of membership and generated order.
 
+Shuffle all starts a full generated pass from the All Tracks results, using the
+active folder filter and applied search. The controller rechecks availability and
+uses collection history and the last audible track when it samples the opening.
+It commits the new queue and starts playback as soon as ordering is ready. A
+newer playback command can supersede a pending request.
+
 At shuffled Repeat All, the controller resolves current membership from the cached
 library snapshot on a worker. No filesystem scan or per-candidate database query is
 performed. New tracks wait for that boundary. Temporary edits to an external queue
