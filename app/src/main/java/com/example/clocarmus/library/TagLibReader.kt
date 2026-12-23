@@ -83,8 +83,7 @@ internal object TagLibReader {
             tags = TrackTags(artists = metadata.tags["ARTIST"].orEmpty().toList(),
                 album = metadata.first("ALBUM"), releaseDate = date, trackNumber = number,
                 composer = metadata.first("COMPOSER"),
-                unreadFields = setOf("Comment", "Description", "Copyright", "Publisher") +
-                    if (number?.contains('/') == true) emptySet() else setOf("Total album tracks")),
+                unreadFields = if (number?.contains('/') == true) emptySet() else setOf("Total album tracks")),
             artworkPath = artwork
         )
     }

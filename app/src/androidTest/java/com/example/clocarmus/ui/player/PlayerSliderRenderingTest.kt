@@ -33,7 +33,7 @@ class PlayerSliderRenderingTest : InstrumentationTestCase() {
             instrumentation.runOnMainSync {
                 view = ComposeView(activity).apply {
                     setContent {
-                        Row(Modifier.background(androidx.compose.ui.graphics.Color.Black)) {
+                        Row(Modifier.background(androidx.compose.ui.graphics.Color(0xffd7b9e3))) {
                             for (volume in listOf(true, false)) {
                                 Column {
                                     for (value in listOf(0f, 0.06f, 0.5f, 1f)) {
@@ -56,7 +56,10 @@ class PlayerSliderRenderingTest : InstrumentationTestCase() {
                 val left = sliderWidth * column
                 fun pixel(row: Int, x: Int, y: Int) = bitmap.getPixel(left + px(x), row * rowHeight + px(y))
                 val track = pixel(0, 6, 32)
-                assertEquals(Color.rgb(0x2d, 0x2d, 0x43), track)
+                // Allow one channel step for Canvas rounding after blending with the fixture background.
+                assertEquals(62.0, Color.red(track).toDouble(), 1.0)
+                assertEquals(59.0, Color.green(track).toDouble(), 1.0)
+                assertEquals(83.0, Color.blue(track).toDouble(), 1.0)
                 assertEquals(Color.WHITE, pixel(1, 6, 32))
                 assertEquals(track, pixel(1, 13, 32))
                 val nearTop = if (column == 0) 4 else 10

@@ -113,7 +113,7 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
             val corners = CornerRadius(radius)
             val trackSize = Size(size.width, trackPx)
             translate(top = origin.y) {
-                with(trackBackground) { draw(size = trackSize) }
+                with(trackBackground) { draw(size = trackSize, alpha = 0.9f) }
             }
             val fillWidth = size.width * displayedValue
             if (fillWidth >= trackPx) {

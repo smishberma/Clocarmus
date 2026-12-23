@@ -94,7 +94,7 @@ internal fun GradientPanelBackground(
 }
 
 @Composable
-internal fun GradientButtonBackground(modifier: Modifier) {
+internal fun CroppedGradientPanelBackground(modifier: Modifier) {
     // Keep the upper-right highlight and crop out the source panel's rounded corners.
     GradientPanelBackground(modifier, contentScale = ContentScale.Crop,
         alignment = BiasAlignment(horizontalBias = 0f, verticalBias = -0.7f))

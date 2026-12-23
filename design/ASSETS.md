@@ -38,14 +38,14 @@ resources, artwork and transport action resources are separate and unchanged.
 
 The main player uses the supplied SVGs in [assets/main-player/](assets/main-player/) and [assets/shared/](assets/shared/), converted into Android vector resources under `app/src/main/res/drawable/player_*.xml`. Original SVGs remain unchanged. Icons use `ContentScale.Fit` and square display boxes; artwork uses the square `no-album-art.svg` placeholder. All placement and icon dimensions share one uniform scale within each screen half. Text uses Inter directly, with no geometric scaling.
 
-The main-player Menu uses the supplied six-dot `menu-button-new.svg`, with the shared orange tint when pressed. Play/pause, shuffle on/off, and repeat off/one/all use their supplied glyphs. Repeat One SVG text is outlined during import. The idle crossed-out bell comes from `notifications-off.svg`. Regenerate either asset with `python3 scripts/import-player-assets.py --group main-player --asset menu-button-new` or `python3 scripts/import-player-assets.py --group main-player --asset notifications-off`.
+The main-player Menu uses the supplied six-dot `menu-button-new.svg`, with the shared orange tint when pressed. Shuffle on/off and repeat off/one/all use their supplied glyphs. Repeat One SVG text is outlined during import. The idle crossed-out bell comes from `notifications-off.svg`. Regenerate either asset with `python3 scripts/import-player-assets.py --group main-player --asset menu-button-new` or `python3 scripts/import-player-assets.py --group main-player --asset notifications-off`.
 
 The [player control redesign artwork](assets/main-player/re-design/) provides
 the volume and seek tracks and the drawer's Search background. Regenerate
 with `python3 scripts/import-player-assets.py --group main-player`. Compose
-draws the white slider fills over the new tracks and places the speaker glyph
-over the volume bar. The import of the drawer Search asset keeps its existing
-magnifier and outlined label as a foreground layer.
+draws solid white slider fills over the tracks, which have 90% opacity, and
+places the speaker glyph over the volume bar. The drawer Search import keeps
+its magnifier and outlined label as a foreground layer.
 
 Inactive Shuffle and Repeat use the supplied fully opaque white glyphs with cancellation slashes. Their inactive state is distinguished by shape, so the shared inactivity fade applies the same opacity to active and inactive icons.
 
@@ -105,7 +105,9 @@ Track rows show title and artist/album on two lines. The selected row uses a sol
 
 ## Shared playback pressed assets
 
-Previous and Next use the pressed vectors imported from `skip-back-pressed.svg` and `skip-next-pressed.svg`. Play/Pause uses a black glyph over a Compose circle that switches from white to the shared orange while held. Playback actions occur on release.
+Previous and Next use the pressed vectors imported from `skip-back-pressed.svg` and `skip-next-pressed.svg`. Play and Pause use the supplied circles from `re-design/play-button01.svg` and `re-design/pause-button01.svg`. Their symbols are transparent cutouts that show the player background. The importer generates an orange pressed variant for each button with the same cutouts. Playback actions occur on release.
+
+Regenerate these vectors with `python3 scripts/import-player-assets.py --group main-player --asset play-button01` and repeat with `pause-button01`.
 
 To regenerate the Previous and Next vectors, run `python3 scripts/import-player-assets.py --group shared --asset skip-back-pressed` and repeat with `skip-next-pressed`.
 
@@ -214,6 +216,17 @@ The [Settings category mockups](screens/settings-screen/re-design/) use SVGs fro
 [assets/settings-screen/](assets/settings-screen/). Entry rows and headings share
 the same vectors. The Settings shortcut reuses the drawer’s three-dot artwork
 in both states.
+The Settings shortcut's Rescan now button and the action rows in Library,
+Manage, Manage folders, Theme, Advanced and About reuse the drawer's normal
+and pressed menu-button vectors. Compose scales both rounded ends
+proportionally and extends the straight middle to the row width.
+The Launcher mode panel in Advanced uses the same upper-right gradient crop
+as the Filter Enable pill, clipped to the panel's rounded outline.
+Settings home category rows, the Rescan now shortcut, and the Launcher mode
+panel draw their backgrounds at 90% opacity. Redesigned action rows within the
+categories, including Customize and Reset all in the appearance screens, use
+75% opacity. Buttons use the same background opacity while held. Foreground
+labels and icons keep their existing opacity.
 
 ## Background settings redesign
 

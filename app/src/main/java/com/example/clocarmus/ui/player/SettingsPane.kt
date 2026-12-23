@@ -209,7 +209,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             if (shortcut.open) {
                 SettingsAction("Rescan now", s, grid.place(50f, 270f, 900f, 122f)
                     .onGloballyPositioned { shortcut.rescanBounds = it.boundsInRoot() },
-                    icon = R.drawable.settings_rescan_now_icon) {
+                    icon = R.drawable.settings_rescan_now_icon, backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) {
                     shortcut.open = false
                     rescan()
                 }
@@ -218,7 +218,8 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     settingsCategories.entries.forEachIndexed { index, (category, icon) ->
                         if (index > 0) gap(8f)
                         SettingsAction(category, s, icon = icon, height = if (index == 0) 132f else 119f,
-                            rounded = false) { page = category }
+                            rounded = false, backgroundColor = Color(0xff33334c),
+                            backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) { page = category }
                     }
                 }
             }
@@ -271,10 +272,12 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                 isDefault
             } else launcher?.enabled == true
             Column(grid.place(50f, 251f, 900f, 773f).verticalScroll(rememberScrollState())) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape((40f * s).dp)).background(Color(0xff333333))
-                    .padding(vertical = (22f * s).dp)) {
-                    toggle("Launcher mode", launcherEnabled, inset = 36f) { if (preview == null) launcher?.toggle(it) }
-                    description("Make Clocarmus behave as a launcher for persistent app boot.")
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape((40f * s).dp))) {
+                    CroppedGradientPanelBackground(Modifier.matchParentSize().alpha(SETTINGS_BUTTON_BACKGROUND_ALPHA))
+                    Column(Modifier.fillMaxWidth().padding(vertical = (22f * s).dp)) {
+                        toggle("Launcher mode", launcherEnabled, inset = 36f) { if (preview == null) launcher?.toggle(it) }
+                        description("Make Clocarmus behave as a launcher for persistent app boot.")
+                    }
                 }
                 gap(18f)
                 Row(Modifier.fillMaxWidth().height((100f * s).dp).padding(horizontal = (43f * s).dp),
@@ -482,7 +485,7 @@ private fun AppearanceActionButton(
         .alpha(if (enabled) 1f else 0.4f)
         .clickable(interactionSource = interaction, indication = null,
             enabled = enabled, role = Role.Button, onClick = onClick)) {
-        Image(painterResource(background), null, Modifier.matchParentSize())
+        Image(painterResource(background), null, Modifier.matchParentSize(), alpha = NESTED_SETTINGS_BUTTON_BACKGROUND_ALPHA)
         Image(painterResource(labelArtwork), label, Modifier.matchParentSize())
     }
 }
@@ -543,7 +546,8 @@ internal fun SettingsFolderList(
         }
         item {
             SettingsAction("Reset all (remove all libraries)", scale,
-                icon = R.drawable.settings_reset_library_icon, enabled = canEdit, onClick = onReset)
+                icon = R.drawable.settings_reset_library_icon, enabled = canEdit,
+                edgeHighlights = false, onClick = onReset)
         }
     }
 }

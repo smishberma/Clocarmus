@@ -23,7 +23,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -1007,13 +1006,13 @@ private fun PlayPauseButton(grid: PlayerGrid, playing: Boolean, onClick: () -> U
         .semantics { contentDescription = if (playing) "Pause" else "Play" }
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Box(Modifier.size((125f * grid.scale).dp)
-            .background(if (pressed) PlaybackControlPressedColor else Color.White, CircleShape),
-            contentAlignment = Alignment.Center) {
-            Image(painterResource(if (playing) R.drawable.player_pause else R.drawable.player_play), null,
-                Modifier.offset(x = (if (playing) 0f else 4f).times(grid.scale).dp).size((57f * grid.scale).dp),
-                colorFilter = ColorFilter.tint(Color.Black))
+        val asset = when {
+            playing && pressed -> R.drawable.player_pause_button01_pressed
+            playing -> R.drawable.player_pause_button01
+            pressed -> R.drawable.player_play_button01_pressed
+            else -> R.drawable.player_play_button01
         }
+        Image(painterResource(asset), null, Modifier.size((125f * grid.scale).dp))
     }
 }
 

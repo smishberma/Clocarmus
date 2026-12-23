@@ -66,9 +66,7 @@ internal val marqueeDemoTrack = TrackMenuEntry(
         artists = listOf("Bartholomew Quillfeather-Ashworth & The Interdimensional Orchestra", "AC/DC"),
         album = "The Unabridged and Occasionally Contradictory Chronicles of Seventeen Thousand Midnight Trains",
         releaseDate = "2026-06-15", trackNumber = "1/12",
-        comment = "A long saved comment.\nRecorded beside the midnight trains, with the entire orchestra playing across several platforms.",
-        description = "An independent description that stays separate from the comment. ".repeat(8),
-        composer = "Bartholomew Quillfeather-Ashworth", copyright = "© 2026", publisher = "Midnight Trains")
+        composer = "Bartholomew Quillfeather-Ashworth")
 )
 internal val demoTracks = (demoTrackTitles.map { TrackMenuEntry(it, "Artist", "Album", "Year", tags = if (it == "Amber")
         TrackTags(artists = listOf("The Push Stars"), album = "Paint The Town", releaseDate = "2004-06-15", trackNumber = "3/12")
