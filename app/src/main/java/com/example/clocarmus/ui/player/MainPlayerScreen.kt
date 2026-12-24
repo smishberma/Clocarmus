@@ -1089,7 +1089,10 @@ internal fun PlayerLabel(text: String, modifier: Modifier, size: Float, alignmen
 private fun ClockPane(referencePreview: Boolean, modifier: Modifier, settings: PlayerSettings) {
     if (settings.clockType == ClockType.ANALOG) {
         BoxWithConstraints(modifier) {
-            AnalogClock(settings.analogClock, PlayerGrid(maxWidth.value, maxHeight.value), referencePreview)
+            val grid = PlayerGrid(maxWidth.value, maxHeight.value)
+            Box(Modifier.fillMaxSize().offset(y = (-15f * grid.scale).dp)) {
+                AnalogClock(settings.analogClock, grid, referencePreview)
+            }
         }
         return
     }

@@ -64,6 +64,8 @@ Inter 4.1 regular and bold are bundled as static TTF fonts for Android 6 compati
 
 The complete Inter notice and license are also bundled in the APK's Settings → About → Open source licenses document. See [About and license maintenance](../docs/about-and-licenses.md) when updating fonts or dependencies.
 
+The LCD clock bundles [the supplied Alarm Clock font with the revised 6](assets/clock-fonts/alarmclock-fix-new.ttf) as `app/src/main/res/font/clock_lcd.ttf`.
+
 ## Menu assets
 
 Category SVGs in [assets/menu-page/](assets/menu-page/) are imported as `menu_*.xml`. Category icons retain their source proportions and category labels use bundled Inter Bold. The [Back arrow](assets/shared/back-button-new.svg) and [Menu Settings gear](assets/menu-page/settings-button-new.svg) use their supplied white vectors with the shared orange tint while pressed. Back retains its previous touch bounds. The Settings gear is centered alongside the volume slider.

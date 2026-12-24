@@ -202,7 +202,11 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                 else -> null
             }
         if (headingIcon != null) {
-            val title = if (shownPage == "Settings") "SETTINGS" else shownPage.replaceFirstChar(Char::uppercase)
+            val title = when {
+                shownPage != "Settings" -> shownPage.replaceFirstChar(Char::uppercase)
+                shortcut.open -> "SHORTCUTS"
+                else -> "SETTINGS"
+            }
             SettingsHeading(grid, title, headingIcon)
         }
         if (shownPage == "Settings") {

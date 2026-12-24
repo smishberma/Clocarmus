@@ -120,15 +120,18 @@ class MenuNavigationTest : InstrumentationTestCase() {
 
         val startupPass = awaitScan(0)
         click("Settings")
+        awaitNode("SETTINGS")
         val shortcut = "Settings shortcuts"
         awaitNode(shortcut)
         // The outgoing Menu still covers the pane while it fades.
         SystemClock.sleep(PLAYER_PANE_FADE_DURATION_MS.toLong())
         touch(shortcut)
+        awaitNode("SHORTCUTS")
         awaitNode("Rescan now")
         assertTrue(awaitNode(shortcut).isChecked)
         assertNull(findNode("Library"))
         touch(shortcut)
+        awaitNode("SETTINGS")
         awaitNode("Library")
 
         touch(shortcut)
