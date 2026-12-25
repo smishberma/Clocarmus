@@ -132,7 +132,7 @@ def import_analog_clock(source):
 
 
 def export_panel(source, filename, width):
-    # Preserve the transformed elliptical highlight at twice the reference width.
+    # Preserve the transformed elliptical highlight at the reference layout width.
     target = DEST.parent / 'drawable-nodpi' / filename
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['inkscape', str(source), '--export-type=png',
@@ -141,7 +141,7 @@ def export_panel(source, filename, width):
 
 
 if args.group in (None, 'app-drawer') and args.asset in (None, 'dock-redesign01'):
-    export_panel(ROOT / 'design/screens/app-drawer/re-design/dock-redesign01.svg', 'drawer_dock_panel.png', 1760)
+    export_panel(ROOT / 'design/screens/app-drawer/re-design/dock-redesign01.svg', 'drawer_dock_panel.png', 880)
 
 assets = ROOT / 'design/assets'
 for source in sorted(assets.rglob('*.svg')):
@@ -163,7 +163,7 @@ for source in sorted(assets.rglob('*.svg')):
         import_analog_clock(source)
         continue
     if collections_redesign and source.stem == 'panel':
-        export_panel(source, 'collections_panel.png', 1786)
+        export_panel(source, 'collections_panel.png', 893)
         continue
     if source.parent.name == 'settings-screen' and source.stem == 'Law-gradient':
         # Android vectors cannot preserve the transformed elliptical radial gradients.

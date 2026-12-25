@@ -231,6 +231,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     }
     val resetPending = remember { !referencePreview && com.example.clocarmus.ui.startup.loadOnboarding(context.getSharedPreferences("onboarding", 0)).resetPending }
     val playlistTracks = if (!fixture) librarySnapshot.tracks else remember { (demoTracks + demoLibraryTracks + genreReferenceTracks + playlistFixtureTracks + demoPlayerTrack + demoFolderTree.entries.mapNotNull { it.track }).distinctBy { it.id } }
+    val tracksById = if (fixture) remember(playlistTracks) { playlistTracks.associateBy { it.id } }
+        else librarySnapshot.tracksById
     LaunchedEffect(Unit) {
         if (fixture && playlistsPreview == null && collectionsPreview == null && !resetPending && !settingsPreferences.getBoolean("demoLibraryRemoved", false)) {
             var next = playlistLibrary
@@ -307,7 +309,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         }
     }
     val selectedTrackId = queue.current?.trackId
-    val selectedTrack = playlistTracks.firstOrNull { it.id == selectedTrackId }?.let { track ->
+    val selectedTrack = tracksById[selectedTrackId]?.let { track ->
         // Explicit debug fixture, separate from the embedded-only runtime artwork path.
         if (albumArtPreview && track.id == demoPlayerTrack.id) {
             track.copy(artworkPath = java.io.File(context.filesDir, "reference-album-art.jpg").absolutePath)
@@ -323,18 +325,24 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val seekable = selectedTrack?.available == true && duration != null
     var trackQuery by rememberSaveable { mutableStateOf("") }
     val trackScroll = rememberLazyListState()
-    val allTracks by produceState<List<TrackMenuEntry>>(if (fixture) demoTracks else emptyList(), playlistTracks, fixture) {
-        value = if (fixture) demoTracks else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            playlistTracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+    val previewExcluded = if (fixture) librarySnapshot.filteredOutIds else emptySet()
+    // Keep the source identity across library emissions that leave the track list unchanged.
+    val trackSource = remember(playlistTracks, fixture, previewExcluded) {
+        if (fixture) demoTracks.filterNot { it.id in previewExcluded } else playlistTracks
+    }
+    val allTrackResults by produceState<TrackBrowserResults?>(null, trackSource, fixture) {
+        value = withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val sorted = if (fixture) trackSource else
+                trackSource.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            TrackBrowserResults(sorted, "", trackSource)
         }
     }
-    val trackResults = if (trackQuery.isBlank()) remember(allTracks) { TrackBrowserResults(allTracks, "") } else {
-        val filteredResults by produceState<TrackBrowserResults?>(null, allTracks, trackQuery) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                TrackBrowserResults(
-                    allTracks.filter { it.title.contains(trackQuery, ignoreCase = true) },
-                    trackQuery
-                )
+    val sortedResults = allTrackResults
+    val requestedTrackQuery = trackQuery
+    val trackResults = if (requestedTrackQuery.isBlank()) sortedResults else {
+        val filteredResults by produceState<TrackBrowserResults?>(null, sortedResults, requestedTrackQuery) {
+            value = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                sortedResults?.search(requestedTrackQuery)
             }
         }
         filteredResults
@@ -344,26 +352,20 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         val excludedIds = librarySnapshot.filteredOutIds
         if (excludedIds.isEmpty()) tracks else tracks.filterNot { it.id in excludedIds }
     }
-    val hasPlayableTracks = remember(visibleTracks, trackQuery, librarySnapshot.tracksById) {
-        visibleTracks.any { displayed ->
-            val track = if (fixture) displayed else librarySnapshot.tracksById[displayed.id]
-            track?.available == true && track.title.contains(trackQuery, ignoreCase = true)
-        }
-    }
     var previousTrackQuery by rememberSaveable { mutableStateOf(trackQuery) }
     LaunchedEffect(trackResults?.query) {
         val completedQuery = trackResults?.query ?: return@LaunchedEffect
         if (previousTrackQuery != completedQuery) trackScroll.scrollToItem(0)
         previousTrackQuery = completedQuery
     }
-    val available: (String) -> Boolean = { id -> playlistTracks.any { it.id == id && it.available } }
+    val available: (String) -> Boolean = { id -> tracksById[id]?.available == true }
     LaunchedEffect(Unit) {
         // A fresh process follows autoplay (off by default); recreation retains transport state.
         if (fixture && freshStartup && !referencePreview) playing = settings.autoplay && selectedTrack?.available == true
     }
     val stepTrack: (Int) -> Unit = { direction ->
         if (!fixture) playback!!.step(direction) else queue = queue.step(direction, available)
-        if (playing) queue.current?.trackId?.let { id -> playlistTracks.firstOrNull { it.id == id }?.let(recordDemoStart) }
+        if (playing) queue.current?.trackId?.let { id -> tracksById[id]?.let(recordDemoStart) }
         if (fixture) position = 0f
     }
     LaunchedEffect(playback?.notice) {
@@ -388,7 +390,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                     playing = completion.playing
                     if (playing) {
                         position = 0f
-                        playlistTracks.firstOrNull { it.id == queue.current?.trackId }?.let(recordDemoStart)
+                        tracksById[queue.current?.trackId]?.let(recordDemoStart)
                     }
                     else break
                 }
@@ -607,7 +609,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             }
                             Box(Modifier.fillMaxSize()) {
                                 if (displayed.root == PlayerPaneRoot.QUEUE) {
-                                    QueuePane(grid, queue, playlistTracks, playing, shuffle, queueScroll, browsingReturn,
+                                    QueuePane(grid, queue, tracksById, playing, shuffle, queueScroll, browsingReturn,
                                         interactive = displayed == paneDestination && overlayDestination == null, onBack = goBack,
                                         onSelect = { id ->
                                             val occurrence = queue.entries.firstOrNull { it.id == id }
@@ -615,7 +617,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                             else if (occurrence != null && available(occurrence.trackId)) {
                                                 if (id != queue.currentId || queue.resumeAfterStop) position = 0f
                                                 queue = queue.select(id); playing = true
-                                                playlistTracks.firstOrNull { it.id == occurrence.trackId }?.let(recordDemoStart)
+                                                tracksById[occurrence.trackId]?.let(recordDemoStart)
                                             }
                                         }, onOptions = { entry ->
                                             browsingReturn.cancel(); optionsOccurrence = entry.id; optionsTarget = entry.trackId
@@ -700,19 +702,19 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         onSearchVisibilityChanged = reportSearch,
                                         onSearchEdited = { browsingReturn.cancel() },
                                         onBack = goBack, onSelect = { selectTrack(it, visibleTracks, source) },
-                                        onShuffleAll = if (hasPlayableTracks && trackResults?.query == trackQuery) ({
-                                            val ids = visibleTracks.map { it.id }
+                                        onShuffleAll = if (trackResults?.canShuffle(requestedTrackQuery, trackSource) == true) ({
                                             if (fixture) {
+                                                val ids = visibleTracks.map { it.id }
                                                 val first = visibleTracks.filter { it.available }.random()
                                                 shuffle = true
                                                 queue = TrackQueue.fromTracks(ids, first.id, shuffle = true)
                                                 position = 0f
                                                 playing = true
                                                 recordDemoStart(first)
-                                            } else playback!!.shuffleAll(ids, source)
+                                            } else playback!!.shuffleAll(trackResults, source)
                                             returnToPlayer()
                                         }) else null,
-                                        emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && allTracks.isEmpty() && !appliedFilter.enabled) "Add music folders in Settings" else "No matching tracks")
+                                        emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && sortedResults?.tracks.orEmpty().isEmpty() && !appliedFilter.enabled) "Add music folders in Settings" else "No matching tracks")
                                 }
                                 if (displayed.root == PlayerPaneRoot.MENU) {
                                     MenuPane(grid, menuPage, { menuPage = it }, onBack = { browsingReturn.cancel(); menuOpen = false }, onDestination = {
@@ -736,7 +738,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 }
                             }
                             if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
-                                val showsMembership = !collectionsOpen && selectedTrackId?.let(playlistLibrary::hasMembership) == true
+                                val showsMembership = if (collectionsOpen || selectedTrackId == null) false else
+                                    remember(selectedTrackId, playlistLibrary.favorites, playlistLibrary.custom) {
+                                        playlistLibrary.hasMembership(selectedTrackId)
+                                    }
                                 AssetButton("Manage playlists", when {
                                     collectionsOpen -> R.drawable.collections_playlist_button_toggle_on
                                     showsMembership -> R.drawable.collections_track_present_in_playlists
@@ -839,13 +844,13 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 value = record?.uri
                                 record?.let { value = trackFilePath(context.contentResolver, it.uri) ?: it.uri }
                             }
-                            TrackInfoPanel(grid, playlistTracks.firstOrNull { it.id == request.trackId }, infoScroll, closeOptions,
+                            TrackInfoPanel(grid, tracksById[request.trackId], infoScroll, closeOptions,
                                 filename = record?.filename, filePath = filePath, fileSizeBytes = record?.size)
                         }
                         if (overlay != null && !overlay.collections && overlay.info == null) TrackOptionsPopup(grid,
-                            playlistTracks.firstOrNull { it.id == overlay.trackId }, closeOptions,
+                            tracksById[overlay.trackId], closeOptions,
                             onCollections = { optionsCollections = true }, onInfo = { openInfo(TrackInfoRequest(optionsTarget!!, TrackInfoDestination.TRACK_OPTIONS)) }, onSchedule = { stop ->
-                                val target = playlistTracks.firstOrNull { it.id == optionsTarget && it.available }
+                                val target = tracksById[optionsTarget]?.takeIf { it.available }
                                 if (target == null || (optionsOccurrence != null && queue.entries.none { it.id == optionsOccurrence }))
                                     Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                 else {
@@ -857,7 +862,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             }, fromQueue = overlay.occurrence != null,
                             currentOccurrence = overlay.occurrence != null && overlay.occurrence == queue.currentId,
                             onAdd = {
-                                val target = playlistTracks.firstOrNull { it.id == optionsTarget && it.available }
+                                val target = tracksById[optionsTarget]?.takeIf { it.available }
                                 if (target != null) {
                                     if (queue.entries.isEmpty()) { playing = false; position = 0f }
                                     queue = queue.append(target.id)
@@ -872,7 +877,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     if (wasCurrent) {
                                         position = 0f
                                         if (queue.current == null) playing = false
-                                        else if (playing) playlistTracks.firstOrNull { it.id == queue.current?.trackId }?.let(recordDemoStart)
+                                        else if (playing) tracksById[queue.current?.trackId]?.let(recordDemoStart)
                                     }
                                     optionsTarget = null; optionsOccurrence = null; optionsCollections = false; optionsCompleted++
                                     Toast.makeText(context, "Removed from queue", Toast.LENGTH_SHORT).show()
@@ -902,7 +907,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             val resumed = queue.resume(available)
                             queue = resumed.queue; playing = resumed.playing
                             if (queue.currentId != before) position = 0f
-                            if (playing) playlistTracks.firstOrNull { it.id == queue.current?.trackId }?.let(recordDemoStart)
+                            if (playing) tracksById[queue.current?.trackId]?.let(recordDemoStart)
                         }
                     }
                     AssetButton("Next track", R.drawable.player_skip_next, grid, 842f, 1136f, 74f, pressedAsset = R.drawable.player_skip_next_pressed) { browsingReturn.interaction(); stepTrack(1) }

@@ -56,6 +56,22 @@ class PlaylistsTest {
         assertEquals(listOf("a", "b"), library.trackIds(FAVORITES))
         assertEquals(library, library.delete(FAVORITES).rename(FAVORITES, "Changed"))
     }
+    @Test fun favoriteMembershipStopsAtTheFirstMatchAndDisplayKeepsTimestampOrder() {
+        var reads = 0
+        val favorites = object : AbstractList<TimedTrack>() {
+            override val size = 10_000
+            override fun get(index: Int): TimedTrack {
+                reads++
+                return TimedTrack("track-$index", index.toLong())
+            }
+        }
+        val library = PlaylistLibrary(favorites = favorites)
+        assertTrue(library.hasMembership("track-0"))
+        assertEquals(1, reads)
+
+        val ordered = PlaylistLibrary(favorites = listOf(TimedTrack("early", 1), TimedTrack("first", 5), TimedTrack("last", 5)))
+        assertEquals(listOf("last", "first", "early"), ordered.trackIds(FAVORITES))
+    }
     @Test fun playerCreationValidatesTargetAndAddsOnlyToTheNewPlaylist() {
         val original = PlaylistLibrary().create("Existing").add(FAVORITES, "selected", 1)
         assertEquals(original, original.createForTrack("New", "selected", "advanced", 2))

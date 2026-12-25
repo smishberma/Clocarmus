@@ -33,6 +33,7 @@ class PlaybackTest : InstrumentationTestCase() {
     @Volatile private var scanEntered: java.util.concurrent.CountDownLatch? = null
     @Volatile private var emptySource = false
     @Volatile private var nestedTracks = false
+    @Volatile private var extraTrack = false
     private var publications = 0
     private var rejectAudio = false
     private var openedAudio = 0
@@ -72,6 +73,7 @@ class PlaybackTest : InstrumentationTestCase() {
                 // Deliberately differ from title order to exercise initial queue sorting.
                 if (id == "music") {
                     addRow(arrayOf<Any>("second", "Second.wav", "audio/wav", wav.length(), 1))
+                    if (extraTrack) addRow(arrayOf<Any>("extra", "Extra.wav", "audio/wav", wav.length(), 1))
                     if (nestedTracks) addRow(arrayOf<Any>("nested", "Nested", android.provider.DocumentsContract.Document.MIME_TYPE_DIR, 0, 1))
                 }
                 if (!nestedTracks || id == "nested") addRow(arrayOf<Any>("first", "First.wav", "audio/wav", wav.length(), 1))
@@ -354,6 +356,27 @@ class PlaybackTest : InstrumentationTestCase() {
         refreshAvailability(Availability.AVAILABLE)
         Thread.sleep(300)
         main { assertFalse(controller.playingState.value) }
+    }
+
+    fun testScanProgressAndUnrelatedPlaylistEditsDoNotRepublishPausedPlayback() {
+        val snapshot = library.state.value
+        val ids = snapshot.tracks.map { it.id }
+        main { controller.selectCollection(ids, ids.first(), ShuffleCollection(kind = "all")) }
+        await { controller.positionState.value > .25f && library.state.value.playlists.played.isNotEmpty() }
+        main { controller.pause() }
+        instrumentation.waitForIdleSync()
+        var before = 0
+        main { before = publications }
+
+        library.refresh()
+        await { library.state.value.summary.passId > snapshot.summary.passId && !library.state.value.summary.running }
+        runBlocking { library.editPlaylists { it.add(FAVORITES, ids.first(), 1) } }
+        instrumentation.waitForIdleSync()
+        main {
+            assertEquals(before, publications)
+            assertEquals(ids.first(), controller.queueState.value.current?.trackId)
+            assertFalse(controller.playingState.value)
+        }
     }
 
     fun testDecoderProgressPauseSeekResumeAndQueueReorder() {
@@ -907,6 +930,104 @@ class PlaybackTest : InstrumentationTestCase() {
             assertNull(nextPass.stopAfterId)
         }
         await { PlaybackStore(context).load()?.shuffleSession?.generated == nextPass.entries.map { it.trackId } }
+    }
+
+    fun testShuffleAllDoesNotResampleAfterScanUpdates() {
+        val ids = library.state.value.tracks.map { it.id }
+        val pass = library.state.value.summary.passId
+        val gate = CompletableDeferred<Unit>()
+        main {
+            shuffleGate = gate
+            controller.shuffleAll(ids, ShuffleCollection(kind = "all"))
+        }
+        await { shuffleCalls == 1 }
+        extraTrack = true
+        library.refresh()
+        await {
+            val snapshot = library.state.value
+            snapshot.summary.passId > pass && !snapshot.summary.running &&
+                snapshot.records.any { it.filename == "Extra.wav" }
+        }
+        gate.complete(Unit)
+        await { controller.positionState.value > .25f }
+        main {
+            val queue = controller.queueState.value
+            assertEquals(1, shuffleCalls)
+            assertEquals(ids, queue.originalEntries.map { it.trackId })
+            assertEquals(ids.toSet(), queue.entries.map { it.trackId }.toSet())
+        }
+    }
+
+    fun testShuffleAllDefersLiveSearchMembershipUntilRepeatAll() {
+        val first = library.state.value.tracks.single { it.title.startsWith("First") }
+        val results = TrackBrowserResults(listOf(first), "r", library.state.value.tracks)
+        val source = ShuffleCollection(kind = "all", query = results.query)
+        main { controller.shuffleAll(results, source) }
+        await { controller.positionState.value > .25f }
+        val initial = controller.queueState.value
+        extraTrack = true
+        library.refresh()
+        await { !library.state.value.summary.running && library.state.value.tracks.size == 3 }
+        val extra = library.state.value.tracks.single { it.title.startsWith("Extra") }
+        main {
+            assertEquals(1, shuffleCalls)
+            assertEquals(listOf(first.id), initial.entries.map { it.trackId })
+            assertSame(initial, controller.queueState.value)
+            controller.repeatState.value = 2
+            controller.positionState.value = 8f
+        }
+        await { controller.queueState.value.entries.size == 2 && controller.positionState.value > .25f }
+        main {
+            val next = controller.queueState.value
+            assertEquals(listOf(extra.id, first.id), next.originalEntries.map { it.trackId })
+            assertEquals(setOf(first.id, extra.id), next.entries.map { it.trackId }.toSet())
+            assertFalse(next.entries.any { it.id == initial.currentId })
+        }
+    }
+
+    fun testShuffleAllResamplesWhenPendingScopeChanges() {
+        nestedTracks = true
+        library.refresh()
+        await { library.state.value.records.any { it.paths.any { path -> path.directories.isNotEmpty() } } &&
+            !library.state.value.summary.running }
+        val records = library.state.value.records
+        val first = records.first { it.filename == "First.wav" }
+        val second = records.first { it.filename == "Second.wav" }
+        val path = first.paths.single()
+        val gate = CompletableDeferred<Unit>()
+        main {
+            shuffleGate = gate
+            controller.shuffleAll(records.map { it.id }, ShuffleCollection(kind = "all"))
+        }
+        await { shuffleCalls == 1 }
+        runBlocking { library.applyFolderFilter(FolderFilter(path.source, true).checkBranch(path.directories, false)) }
+        gate.complete(Unit)
+        await { controller.positionState.value > .25f }
+        main {
+            val queue = controller.queueState.value
+            assertEquals(2, shuffleCalls)
+            assertEquals(listOf(second.id), queue.entries.map { it.trackId })
+            assertEquals(queue.entries, queue.originalEntries)
+        }
+    }
+
+    fun testShuffleAllDoesNotActivateTracksDisconnectedDuringPreparation() {
+        val ids = library.state.value.tracks.map { it.id }
+        val gate = CompletableDeferred<Unit>()
+        main {
+            shuffleGate = gate
+            controller.shuffleAll(ids, ShuffleCollection(kind = "all"))
+        }
+        await { shuffleCalls == 1 }
+        sourceFailure = java.io.FileNotFoundException("Source disconnected")
+        refreshAvailability(Availability.DISCONNECTED)
+        gate.complete(Unit)
+        await { controller.notice?.contains("No available tracks") == true }
+        main {
+            assertEquals(1, shuffleCalls)
+            assertTrue(controller.queueState.value.entries.isEmpty())
+            assertFalse(controller.playingState.value)
+        }
     }
 
     fun testShuffleAllRevalidatesTheScopeAndPauseSupersedesPreparation() {

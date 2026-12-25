@@ -84,7 +84,23 @@ internal fun fastScrollLetter(titles: List<String>, fraction: Float): String =
 internal data class BrowserRow(val id: String, val title: String, val subtitle: String, val rowIcon: Int? = null, val audio: Boolean = false)
 
 /** Keep displayed results and playback search scope together during background filtering. */
-internal data class TrackBrowserResults(val tracks: List<TrackMenuEntry>, val query: String)
+internal class TrackBrowserResults(
+    val tracks: List<TrackMenuEntry>,
+    val query: String,
+    private val sourceTracks: List<TrackMenuEntry>
+) {
+    val firstPlayableId = tracks.firstOrNull { it.available }?.id
+    val trackIds = object : AbstractList<String>() {
+        override val size get() = tracks.size
+        override fun get(index: Int) = tracks[index].id
+    }
+
+    fun canShuffle(requestedQuery: String, currentSource: List<TrackMenuEntry>): Boolean =
+        firstPlayableId != null && query == requestedQuery && sourceTracks === currentSource
+
+    fun search(query: String): TrackBrowserResults =
+        TrackBrowserResults(tracks.filter { it.title.contains(query, ignoreCase = true) }, query, sourceTracks)
+}
 
 @Composable
 internal fun TrackMenuPane(

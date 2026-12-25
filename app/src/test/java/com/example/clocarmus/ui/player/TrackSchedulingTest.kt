@@ -8,6 +8,42 @@ class TrackSchedulingTest {
     private fun queue(vararg tracks: String) = TrackQueue.fromTracks(tracks.toList(), tracks.firstOrNull())
     private fun TrackQueue.tracks() = entries.map { it.trackId }
 
+    @Test fun currentLookupAndAdjacentStepsDoNotRescanTheQueue() {
+        val occurrences = List(10_000) { QueueOccurrence("same-track", "entry-$it") }
+        var reads = 0
+        val counted = object : AbstractList<QueueOccurrence>() {
+            override val size = occurrences.size
+            override fun get(index: Int): QueueOccurrence {
+                reads++
+                return occurrences[index]
+            }
+        }
+        val queue = TrackQueue(counted, occurrences[9_000].id)
+        assertEquals(9_000, queue.currentIndex)
+        reads = 0
+        assertEquals(occurrences[9_000], queue.current)
+        val advanced = queue.step(1) { true }
+        assertEquals(occurrences[9_001], advanced.current)
+        assertEquals(occurrences[9_000], advanced.step(-1) { true }.current)
+        assertTrue("Adjacent steps and current reads should access only nearby entries: $reads", reads < 20)
+
+        val reordered = queue.copy(entries = occurrences.reversed())
+        assertEquals(999, reordered.currentIndex)
+        assertEquals(occurrences[9_000], reordered.current)
+        assertEquals(-1, queue.copy(currentId = "missing").currentIndex)
+        assertNull(queue.copy(currentId = null).current)
+    }
+
+    @Test fun legacySerializedQueueResolvesItsExactCurrentOccurrence() {
+        val fixture = checkNotNull(javaClass.getResourceAsStream("/legacy-track-queue.ser"))
+        val restored = ObjectInputStream(fixture).use { it.readObject() as TrackQueue }
+        assertEquals(2, restored.currentIndex)
+        assertEquals(QueueOccurrence("same-track", "last"), restored.current)
+        assertEquals("last", restored.stopAfterId)
+        assertEquals(setOf("first"), restored.consumedIds)
+        assertEquals("middle", restored.step(-1) { true }.currentId)
+    }
+
     @Test fun movesEarliestUpcomingOccurrenceWithoutMergingDuplicates() {
         val original = queue("current", "x", "a", "b", "a", "z")
         val result = original.schedule("a")

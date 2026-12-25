@@ -77,8 +77,11 @@ internal fun PlaylistsPane(
     val custom = library.custom.firstOrNull { it.id == playlistId }
     val title = builtInPlaylists[playlistId] ?: custom?.name.orEmpty()
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
-    val shownTracks = remember(library, playlistId, tracksById) {
-        library.trackIds(playlistId.orEmpty()).mapNotNull(tracksById::get)
+    val playlistTrackIds = remember(playlistId, playlistId?.let(library::trackOrderInput)) {
+        playlistId?.let(library::trackIds).orEmpty()
+    }
+    val shownTracks = remember(playlistTrackIds, tracksById) {
+        playlistTrackIds.mapNotNull(tracksById::get)
     }
     val trackRows = remember(shownTracks) {
         shownTracks.map { BrowserRow(it.id, it.title, "${it.artist} - ${it.album}") }

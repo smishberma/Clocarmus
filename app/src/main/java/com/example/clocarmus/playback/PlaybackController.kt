@@ -7,6 +7,7 @@ import android.os.*
 import androidx.compose.runtime.*
 import com.example.clocarmus.ClocarmusApplication
 import com.example.clocarmus.library.Availability
+import com.example.clocarmus.library.LibrarySnapshot
 import com.example.clocarmus.library.openAudioAsset
 import com.example.clocarmus.ui.player.*
 import com.example.clocarmus.playback.shuffle.*
@@ -116,6 +117,7 @@ internal class PlaybackController(
     private var sourceEntries = emptyList<QueueOccurrence>()
     private var collectionEpoch = 0L
     private var membershipJob: Job? = null
+    private var membershipSnapshot: LibrarySnapshot? = null
     private var historyJob: Job? = null
     private var membershipReady = false
     private var historyReady = false
@@ -259,7 +261,9 @@ internal class PlaybackController(
             }
             allowCheckpoint = saved.isSuccess || revision != initialRevision
             loaded = true
-            applyFolderFilter(library.state.value.filteredOutIds)
+            val snapshot = library.state.value
+            applyFolderFilter(snapshot.filteredOutIds)
+            reconcileUnavailableCurrent(snapshot)
             restorationReady.complete(Unit)
             // A corrupt snapshot must remain available for diagnosis until a real command changes state.
             if (saved.isSuccess) schedule()
@@ -285,25 +289,26 @@ internal class PlaybackController(
             }
         }
         scope.launch {
-            var previousAvailability = emptySet<String>()
+            var previousSnapshot: LibrarySnapshot? = null
             library.state.collect { snapshot ->
-                applyFolderFilter(snapshot.filteredOutIds)
-                if (snapshot.ready) refreshCollection(snapshot)
-                val scopeIds = queue.entries.mapTo(HashSet()) { it.trackId }
-                val availability = scopeIds.filterTo(hashSetOf()) { snapshot.tracksById[it]?.available == true }
-                if (availability != previousAvailability) {
-                    previousAvailability = availability
+                val previous = previousSnapshot
+                previousSnapshot = snapshot
+                if (previous?.filteredOutIds != snapshot.filteredOutIds) applyFolderFilter(snapshot.filteredOutIds)
+                if (previous == null || !collection.sharesMembershipInputs(previous, snapshot)) refreshCollection(snapshot)
+                if (previous != null && previous.ready == snapshot.ready && previous.sharesTrackInputsWith(snapshot)) {
+                    return@collect
+                }
+                if (queue.entries.any { occurrence ->
+                    val id = occurrence.trackId
+                    (previous?.tracksById?.get(id)?.available == true) != (snapshot.tracksById[id]?.available == true)
+                }) {
                     invalidateShuffle()
                     schedule()
                 }
-                if (snapshot.ready && queue.current != null && !available(queue.current!!.trackId)) {
-                    playing = false // Drive/access recovery never resumes audio.
-                    if (queue.current?.trackId !in snapshot.byId) {
-                        queue = queue.copy(currentId = null, stopAfterId = null, resumeAfterStop = false)
-                        position = 0f
-                    }
-                }
-                host?.publish()
+                val currentId = queue.current?.trackId
+                val previousTrack = previous?.tracksById?.get(currentId)
+                reconcileUnavailableCurrent(snapshot, previouslyAvailable = previousTrack?.available == true)
+                if (previousTrack != snapshot.tracksById[queue.current?.trackId]) host?.publish()
             }
         }
         scope.launch {
@@ -373,6 +378,16 @@ internal class PlaybackController(
         checkpoint()
     }
 
+    private fun reconcileUnavailableCurrent(snapshot: LibrarySnapshot, previouslyAvailable: Boolean = false) {
+        val id = queue.current?.trackId ?: return
+        if (!snapshot.ready || snapshot.tracksById[id]?.available == true) return
+        if (playing || previouslyAvailable) playing = false // Reconnection always needs an explicit Play.
+        if (id !in snapshot.byId) {
+            queue = queue.copy(currentId = null, stopAfterId = null, resumeAfterStop = false)
+            position = 0f
+        }
+    }
+
     /** Browser selection captures an unshuffled snapshot; ordering work belongs to this owner. */
     fun selectCollection(ids: List<String>, selected: String, source: ShuffleCollection = ShuffleCollection()) {
         cancelPendingPlaybackRequest()
@@ -401,10 +416,40 @@ internal class PlaybackController(
         schedule()
     }
 
-    /** Start a complete generated pass, with no user-selected opening. */
+    private data class ShuffleAllMembership(val trackIds: List<String>, val available: Set<String>)
+
+    private fun shuffleAllMembership(
+        snapshot: LibrarySnapshot, ids: List<String>, query: String, results: TrackBrowserResults? = null
+    ): ShuffleAllMembership {
+        val matched = results?.takeIf { it.canShuffle(query, snapshot.tracks) }?.tracks
+        val members = ArrayList<String>(ids.size)
+        val available = HashSet<String>()
+        for (index in ids.indices) {
+            val track = if (matched != null) matched[index] else {
+                val latest = snapshot.tracksById[ids[index]] ?: continue
+                if (!latest.title.contains(query, ignoreCase = true)) continue
+                latest
+            }
+            members.add(track.id)
+            if (track.available) available.add(track.id)
+        }
+        return ShuffleAllMembership(members, available)
+    }
+
+    fun shuffleAll(results: TrackBrowserResults, source: ShuffleCollection) {
+        startShuffleAll(results.trackIds, source, results)
+    }
+
     fun shuffleAll(ids: List<String>, source: ShuffleCollection) {
-        val tracks = library.state.value.tracksById
-        if (ids.none { id -> tracks[id]?.let { it.available && it.title.contains(source.query, true) } == true }) {
+        startShuffleAll(ids, source, null)
+    }
+
+    /** Start a complete generated pass, with no user-selected opening. */
+    private fun startShuffleAll(ids: List<String>, source: ShuffleCollection, results: TrackBrowserResults?) {
+        val current = library.state.value
+        fun playable(id: String) = current.tracksById[id]?.let { it.available && it.title.contains(source.query, true) } == true
+        if (results?.canShuffle(source.query, current.tracks) != true &&
+            results?.firstPlayableId?.let(::playable) != true && ids.none(::playable)) {
             notice = "No available tracks in this collection."
             return
         }
@@ -417,17 +462,33 @@ internal class PlaybackController(
                     ?: if (key == collection.key && generatedRevision > 0) ShuffleHistory(generatedOrder, generatedRevision)
                     else withContext(Dispatchers.IO) { writeMutex.withLock { store.loadHistoryRecord(key) } }
                 val audible = lastAudible
-                while (true) {
-                    val snapshot = library.state.value
+                var snapshot = library.state.value
+                var membership = withContext(Dispatchers.Default) {
+                    shuffleAllMembership(snapshot, ids, source.query, results)
+                }
+                prepare@ while (true) {
                     val input = withContext(Dispatchers.Default) {
-                        val members = ids.mapNotNull(snapshot.tracksById::get).filter { it.title.contains(source.query, true) }
-                        ShufflePreparationInput(TrackQueue(), ShufflePreparationKind.PASS,
-                            members.filter { it.available }.mapTo(HashSet()) { it.id }, history.order, audible,
-                            TrackQueue.fromTracks(members.map { it.id }, null).entries)
+                        ShufflePreparationInput(TrackQueue(), ShufflePreparationKind.PASS, membership.available,
+                            history.order, audible, TrackQueue.occurrences(membership.trackIds))
                     }
                     val entries = if (input.available.isEmpty()) emptyList() else shuffleGenerator(input)
                     currentCoroutineContext().ensureActive()
-                    if (library.state.value !== snapshot) continue
+                    val order = withContext(Dispatchers.Default) { entries.map { it.trackId } }
+                    while (true) {
+                        val latest = library.state.value
+                        if (snapshot.sharesTrackInputsWith(latest)) break
+                        // Keep the sampled pass when only unrelated library data changed.
+                        val changed = withContext(Dispatchers.Default) {
+                            shuffleAllMembership(latest, ids, source.query).takeUnless { it == membership }
+                        }
+                        if (!latest.sharesTrackInputsWith(library.state.value)) continue
+                        snapshot = latest
+                        if (changed != null) {
+                            membership = changed
+                            continue@prepare
+                        }
+                        break
+                    }
                     if (entries.isEmpty()) {
                         notice = "No available tracks in this collection."
                         return@launch
@@ -439,12 +500,12 @@ internal class PlaybackController(
                     shuffleAllJob = null
                     val originals = input.sourceEntries
                     settingCollection = true
-                    bindCollection(source, originals.map { it.trackId }, history)
+                    bindCollection(source, membership.trackIds, history)
                     shuffleState.value = true
                     queue = TrackQueue(entries, entries.first().id, originalEntries = originals)
                     settingCollection = false
                     orderingRequested = false
-                    commitGenerated(entries)
+                    commitGeneratedOrder(order)
                     position = 0f
                     shuffleSuspended = false
                     playing = true
@@ -506,19 +567,36 @@ internal class PlaybackController(
         refreshCollection(library.state.value)
     }
 
-    private fun refreshCollection(snapshot: com.example.clocarmus.library.LibrarySnapshot) {
-        if (!snapshot.ready) return
+    private fun refreshCollection(snapshot: LibrarySnapshot) {
         membershipJob?.cancel()
+        membershipSnapshot = null
         membershipReady = false
+        if (!snapshot.ready) return
+        // All Tracks already has its current pass. Resolve the live library only for Repeat All.
+        if (collection.kind == "all") {
+            if (shuffleState.value && repeatState.value == 2) schedule()
+            return
+        }
+        resolveMembership(snapshot)
+    }
+
+    private fun resolveMembership(snapshot: LibrarySnapshot) {
         val epoch = collectionEpoch
         val source = collection
         val fallback = retained
+        val previous = sourceEntries
+        membershipSnapshot = snapshot
         membershipJob = scope.launch {
-            val ids = withContext(Dispatchers.Default) { source.resolve(snapshot, fallback, eligibleOnly = false).also { currentCoroutineContext().ensureActive() } }
-            if (epoch != collectionEpoch || library.state.value !== snapshot) return@launch
-            if (ids != sourceEntries.map { it.trackId }) {
-                val preparedEntries = withContext(Dispatchers.Default) { TrackQueue.fromTracks(ids, null).entries }
-                if (epoch != collectionEpoch || library.state.value !== snapshot) return@launch
+            val preparedEntries = withContext(Dispatchers.Default) {
+                val ids = source.resolve(snapshot, fallback, eligibleOnly = false)
+                currentCoroutineContext().ensureActive()
+                if (ids.size == previous.size && ids.indices.all { ids[it] == previous[it].trackId }) null
+                else TrackQueue.occurrences(ids)
+            }
+            val latest = library.state.value
+            if (epoch != collectionEpoch || !source.sharesMembershipInputs(snapshot, latest)) return@launch
+            membershipSnapshot = latest
+            if (preparedEntries != null) {
                 sourceEntries = preparedEntries
                 if (!orderingRequested) invalidateShuffle()
             }
@@ -527,8 +605,8 @@ internal class PlaybackController(
         }
     }
 
-    private fun commitGenerated(entries: List<QueueOccurrence>) {
-        generatedOrder = entries.map { it.trackId }
+    private fun commitGeneratedOrder(order: List<String>) {
+        generatedOrder = order
         generatedRevision = maxOf(System.currentTimeMillis(), historicalRevision + 1, generatedRevision + 1)
         historicalOrder = generatedOrder
         historicalRevision = generatedRevision
@@ -590,8 +668,20 @@ internal class PlaybackController(
             }
             return
         }
-        if ((kind == ShufflePreparationKind.PASS && !membershipReady) ||
-            (kind != ShufflePreparationKind.ORIGINAL && !historyReady)) { preparingShuffle = true; return }
+        if (kind == ShufflePreparationKind.PASS) {
+            val snapshot = library.state.value
+            val current = membershipSnapshot?.let { collection.sharesMembershipInputs(it, snapshot) } == true
+            if (!membershipReady || !current) {
+                if (snapshot.ready && (!current || membershipJob?.isActive != true)) {
+                    membershipJob?.cancel()
+                    membershipReady = false
+                    resolveMembership(snapshot)
+                }
+                preparingShuffle = true
+                return
+            }
+        }
+        if (kind != ShufflePreparationKind.ORIGINAL && !historyReady) { preparingShuffle = true; return }
         val original = kind == ShufflePreparationKind.ORIGINAL
         val scopeIds = if (original) emptySet() else
             (if (kind == ShufflePreparationKind.PASS) queue.entries + sourceEntries else queue.entries).mapTo(HashSet()) { it.trackId }
@@ -625,7 +715,7 @@ internal class PlaybackController(
         }
         if (kind != ShufflePreparationKind.PASS) {
             orderingRequested = false
-            if (kind == ShufflePreparationKind.REMAINDER && generatedOrder.isEmpty()) commitGenerated(entries)
+            if (kind == ShufflePreparationKind.REMAINDER && generatedOrder.isEmpty()) commitGeneratedOrder(entries.map { it.trackId })
             queue = queue.copy(entries = entries)
             invalidateShuffle()
             if (remainderAdvancePending && (playing || allowPausedAdvance)) {
@@ -642,7 +732,7 @@ internal class PlaybackController(
                 ended = true
                 notice = "No available tracks remain in this collection."
             } else {
-                commitGenerated(entries)
+                commitGeneratedOrder(entries.map { it.trackId })
                 if (collection.kind !in setOf("manual", "snapshot")) retained = sourceEntries.map { it.trackId }
                 settingCollection = true
                 selectQueue(TrackQueue(entries = entries, currentId = entries.first().id, originalEntries = sourceEntries), shuffleAdvanceTransport)

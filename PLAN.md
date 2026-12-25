@@ -29,6 +29,9 @@ Compared the button with the supplied mockup on `headunit_a6` (API 23).
 Verified the orange pressed fill, drag cancellation, and release on the same emulator.
 Regression coverage includes scrolling, applied search, zero matches, folder
 filters, repeated taps, and canceling pending preparation with Pause.
+All Tracks computes Shuffle All eligibility with the background browser results.
+The button uses results from the current query and track list, while the browser
+can retain the previous rows until updated results arrive.
 
 ### Add to Playlists and Track Info Panel Redesign
 

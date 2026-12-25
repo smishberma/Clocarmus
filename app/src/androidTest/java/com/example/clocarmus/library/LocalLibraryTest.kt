@@ -338,6 +338,9 @@ class LocalLibraryTest : InstrumentationTestCase() {
         assertEquals(totalWrites, writes())
         assertEquals(imported.version, repository.state.value.version)
         assertSame(imported.records, repository.state.value.records)
+        assertSame(imported.byId, repository.state.value.byId)
+        assertSame(imported.tracks, repository.state.value.tracks)
+        assertSame(imported.tracksById, repository.state.value.tracksById)
         android.util.Log.i("ScannerPerformance", "512 new files: ${importMs}ms, ${imported.version - version} commits; unchanged 513 files: ${refreshMs}ms, zero writes")
 
         access.changedFile = "extra-300"
@@ -348,14 +351,20 @@ class LocalLibraryTest : InstrumentationTestCase() {
         assertEquals(1, repository.state.value.summary.updated)
         val updated = repository.state.value.records.single { it.filename == "extra-300.wav" }
         val old = imported.records.single { it.id == updated.id }
+        assertSame(updated, repository.state.value.byId[updated.id])
+        assertNotSame(imported.tracksById, repository.state.value.tracksById)
         assertEquals(old.importedAt, updated.importedAt)
         assertEquals(imported.playlists, repository.state.value.playlists)
     }
 
     fun testDirectoryChangesOnlyWriteChangedDirectories() {
         startWriteAudit()
+        val before = repository.state.value
         access.emptyFolders = 40
         refresh()
+        assertNotSame(before.folders, repository.state.value.folders)
+        assertSame(before.tracksById, repository.state.value.tracksById)
+        assertSame(before.byId, repository.state.value.byId)
         assertEquals(40L, writes("directories"))
         assertEquals(0L, writes("tracks"))
         val totalWrites = writes()
@@ -519,7 +528,8 @@ class LocalLibraryTest : InstrumentationTestCase() {
     fun testPlaylistDropPersistsOrderAlongsideRecentPlayback() {
         access.extraFiles = 2
         refresh()
-        val tracks = repository.state.value.tracks
+        val before = repository.state.value
+        val tracks = before.tracks
         assertEquals(3, tracks.size)
         val ids = tracks.map { it.id }
         runBlocking { repository.editPlaylists { it.create("Trip") } }
@@ -530,6 +540,12 @@ class LocalLibraryTest : InstrumentationTestCase() {
             }
             repository.editPlaylists { it.playbackStarted(tracks[1], 2) }
             repository.editPlaylists { it.movePlaylistTrack(playlist, ids[0], ids[2]) }
+            val edited = repository.state.value
+            assertTrue(edited.version > before.version)
+            assertSame(before.folders, edited.folders)
+            assertSame(before.byId, edited.byId)
+            assertSame(before.tracks, edited.tracks)
+            assertSame(before.tracksById, edited.tracksById)
             repository.close()
         }
         repository = LocalLibrary(context, access)

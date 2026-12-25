@@ -33,8 +33,9 @@ class TrackReorderTest : InstrumentationTestCase() {
         val drops = AtomicInteger()
         val scroll = LazyListState()
         val frameRequests = AtomicInteger()
+        val tracksById = tracks(initial.entries.map { it.trackId }.distinct()).associateBy { it.id }
         withPane(frameRequests) { grid, inactivity ->
-            QueuePane(grid, queue.value, tracks(initial.entries.map { it.trackId }.distinct()), playing.value, true,
+            QueuePane(grid, queue.value, tracksById, playing.value, true,
                 scroll, inactivity, true, {}, {}, {}, { original, id, target ->
                     drops.incrementAndGet()
                     queue.value = queue.value.reorder(original, id, target)
@@ -90,8 +91,9 @@ class TrackReorderTest : InstrumentationTestCase() {
         val scroll = LazyListState()
         val frameRequests = AtomicInteger()
         val drops = AtomicInteger()
+        val tracksById = tracks(ids).associateBy { it.id }
         withPane(frameRequests) { grid, inactivity ->
-            QueuePane(grid, queue.value, tracks(ids), false, true, scroll, inactivity, true, {}, {}, {},
+            QueuePane(grid, queue.value, tracksById, false, true, scroll, inactivity, true, {}, {}, {},
                 { original, id, target ->
                     queue.value = queue.value.reorder(original, id, target)
                     drops.incrementAndGet()

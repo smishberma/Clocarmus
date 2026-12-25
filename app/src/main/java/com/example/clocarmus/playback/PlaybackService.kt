@@ -58,7 +58,7 @@ class PlaybackService : Service(), PlaybackHost {
         if (!::session.isInitialized) return
         val playing = this@PlaybackService.controller.playingState.value
         val queue = this@PlaybackService.controller.queueState.value
-        val track = (application as ClocarmusApplication).library.state.value.tracks.firstOrNull { it.id == queue.current?.trackId }
+        val track = (application as ClocarmusApplication).library.state.value.tracksById[queue.current?.trackId]
         session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, track?.title ?: "Clocarmus")
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track?.artist.orEmpty())
             .putLong(MediaMetadata.METADATA_KEY_DURATION, (track?.durationSeconds?.toLong() ?: 0) * 1000).build())

@@ -140,8 +140,9 @@ its existing icon. The **Copy address** and onboarding scan buttons use the
 original pill artwork.
 
 Regenerate with `python3 scripts/import-player-assets.py --group track-collections`.
-The panel exports to `drawable-nodpi/collections_panel.png` at twice the reference
-width to preserve its elliptical highlight. Track Options and the drawer's
+The panel exports to `drawable-nodpi/collections_panel.png` at its 893-pixel
+reference width. Inkscape preserves the elliptical highlight, and the smaller
+export reduces decoded memory. Track Options and the drawer's
 app-options popup crop the gradient to their original rounded outlines. The drawer
 search panel fits the artwork to its current bounds as the keyboard opens or closes. The
 other redesigned assets import as vectors.
@@ -183,8 +184,8 @@ generates an orange pressed variant from the same outline.
 The app-options panel crops the shared gradient to its original rounded shape.
 The dock uses [dock-redesign01.svg](screens/app-drawer/re-design/dock-redesign01.svg)
 with or without pins, clipped to its existing rounded outline. The importer
-exports the dock at 1760 pixels wide to preserve its elliptical highlight and
-edge details. Regenerate with
+exports the dock at its 880-pixel reference width to reduce decoded memory
+while preserving its elliptical highlight and edge details. Regenerate with
 `python3 scripts/import-player-assets.py --group app-drawer --asset dock-redesign01`.
 The panel and search dialog use bundled Inter. Pin, Unpin and App info use the
 shared Track Options button artwork, with a white fill and dark labels and icons

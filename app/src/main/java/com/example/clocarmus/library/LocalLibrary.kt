@@ -158,9 +158,9 @@ internal class LocalLibrary(private val context: Context, private val documents:
     suspend fun editPlaylists(edit: (PlaylistLibrary) -> PlaylistLibrary) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val snapshot = mutable.value
-            val playlists = edit(snapshot.playlists).retaining(snapshot.records.map { it.id }.toSet())
+            val playlists = edit(snapshot.playlists).retaining(snapshot.byId.keys)
             val version = db.commit(emptyList(), emptyList(), playlists)
-            publish(snapshot.records, playlists, version)
+            mutable.value = snapshot.copy(playlists = playlists, version = version)
         }
     }
     suspend fun reset() = withContext(Dispatchers.IO) {
@@ -277,11 +277,10 @@ internal class LocalLibrary(private val context: Context, private val documents:
             if (folderFilter.enabled && !included) filteredOut.add(record.id)
         }
         val paths = folderFilterPaths(entries.values)
-        mutable.value = mutable.value.copy(
-            records = records, playlists = playlists, version = version, ready = ready,
+        mutable.value = mutable.value.withTracks(records, filteredOut).copy(
+            playlists = playlists, version = version, ready = ready,
             folders = filteredFolderTree(paths, tracks, folderFilter, configuration.exclusions),
-            folderFilter = folderFilter, filterFolders = paths.filter { it.path.source == folderFilter.source },
-            filteredOutIds = filteredOut
+            folderFilter = folderFilter, filterFolders = paths.filter { it.path.source == folderFilter.source }
         )
     }
     private suspend fun scan(wanted: Set<String>, triggers: Set<ScanTrigger>) = coroutineScope { scanPass(wanted, triggers, this) }
@@ -313,8 +312,12 @@ internal class LocalLibrary(private val context: Context, private val documents:
             val removed = before.records.map { it.id }.toSet() - retained.map { it.id }.toSet()
             val sources = config.folders.mapTo(hashSetOf()) { it.uri }
             directoryCache = directoryCache.filter { it.source in sources }
-            val version = timings.measure(ScanStage.COMMIT) { db.commit(retained.filter { before.byId[it.id] != it }, removed, playlists, directoryCache) }
-            if (version != before.version || configChanged || folderFilter != previousFilter) timings.measure(ScanStage.PUBLISH) { publish(retained, playlists, version) }
+            val changed = retained.filter { before.byId[it.id] != it }
+            val version = timings.measure(ScanStage.COMMIT) { db.commit(changed, removed, playlists, directoryCache) }
+            if (version != before.version || configChanged || folderFilter != previousFilter) timings.measure(ScanStage.PUBLISH) {
+                val records = if (changed.isEmpty() && removed.isEmpty()) before.records else retained
+                publish(records, playlists, version)
+            }
             mutable.value = mutable.value.copy(summary = summary)
         }
         context.contentResolver.let { resolver -> observers.forEach { runCatching { resolver.unregisterContentObserver(it) } }; observers.clear() }
@@ -324,9 +327,10 @@ internal class LocalLibrary(private val context: Context, private val documents:
             }
             runCatching { context.contentResolver.registerContentObserver(Uri.parse(source.uri), true, observer); observers.add(observer) }
         }
-        val original = mutable.value.records
+        val initial = mutable.value
+        val original = initial.records
         val originalsByLocation = original.associateBy { it.location }
-        val originalsById = original.associateBy { it.id }
+        val originalsById = initial.byId
         val originalFingerprints = original.mapTo(hashSetOf()) { it.fingerprint }
         val recordsById = original.associateByTo(linkedMapOf()) { it.id }
         val recordsByLocation = original.associateByTo(hashMapOf()) { it.location }
@@ -359,9 +363,12 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 if (directories != null) directoryCache = directories
                 metadataRefreshIds.removeAll(refreshedMetadata)
                 refreshedMetadata.clear()
+                if (version != before.version) timings.measure(ScanStage.PUBLISH) {
+                    val records = if (staged.isEmpty()) before.records else recordsById.values.toList()
+                    publish(records, playlists, version)
+                }
                 staged.clear()
                 directoriesChanged = false
-                if (version != before.version) timings.measure(ScanStage.PUBLISH) { publish(recordsById.values.toList(), playlists, version) }
                 mutable.value = mutable.value.copy(summary = summary.copy(elapsedMillis = timings.elapsedMillis))
                 lastPublish = SystemClock.elapsedRealtime()
             }
@@ -527,8 +534,11 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 }
                 directoryCache = directoryCache.filter { it.source !in completed || it.id in directoriesSeen }
                     .map { if (it.source in failedSources) it.copy(available = false) else it }
-                val version = timings.measure(ScanStage.COMMIT) { db.commit(reconciled.filter { before.byId[it.id] != it }, emptyList(), before.playlists, directoryCache) }
-                if (version != before.version) timings.measure(ScanStage.PUBLISH) { publish(reconciled, before.playlists, version) }
+                val changed = reconciled.filter { before.byId[it.id] != it }
+                val version = timings.measure(ScanStage.COMMIT) { db.commit(changed, emptyList(), before.playlists, directoryCache) }
+                if (version != before.version) timings.measure(ScanStage.PUBLISH) {
+                    publish(if (changed.isEmpty()) before.records else reconciled, before.playlists, version)
+                }
             }
         } catch (exception: CancellationException) { cancelled = true; summary = summary.copy(incomplete = true) }
         catch (exception: Exception) { summary = summary.copy(incomplete = true, failures = summary.failures + (exception.message ?: "Scan failed")) }
@@ -544,7 +554,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 }
                 mutex.withLock {
                     if (generation == startedGeneration) {
-                        metadataRefreshIds.retainAll(mutable.value.records.map { it.id }.toSet())
+                        metadataRefreshIds.retainAll(mutable.value.byId.keys)
                         if (metadataRefreshIds.isEmpty()) metadataPrefs.edit().putInt("readerVersion", METADATA_READER_VERSION).commit()
                         val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.ROOT)
                             .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(startedAt))

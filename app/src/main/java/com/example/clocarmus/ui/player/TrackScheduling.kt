@@ -16,7 +16,16 @@ internal data class TrackQueue(
     val consumedIds: Set<String> = emptySet(),
     val replayIds: Set<String> = emptySet()
 ) : Serializable {
-    val currentIndex: Int get() = entries.indexOfFirst { it.id == currentId }
+    // Each immutable queue owns its cache. Copies and restored queues resolve their own cursor.
+    @Transient
+    @Volatile
+    private var cachedCurrentIndex: Int? = null
+    val currentIndex: Int
+        get() {
+            if (currentId == null) return -1
+            return cachedCurrentIndex ?: entries.indexOfFirst { it.id == currentId }
+                .also { cachedCurrentIndex = it }
+        }
     val current: QueueOccurrence? get() = entries.getOrNull(currentIndex)
 
     fun append(trackId: String): TrackQueue {
@@ -27,12 +36,17 @@ internal data class TrackQueue(
     fun select(id: String): TrackQueue {
         val target = entries.indexOfFirst { it.id == id }
         if (target < 0) return this
+        return selectAt(target, stopAfterId)
+    }
+
+    private fun selectAt(target: Int, marker: String?): TrackQueue {
         val forward = if (target > currentIndex) entries.subList((currentIndex).coerceAtLeast(0), target) else emptyList()
         val replays = if (target < currentIndex) entries.subList(target + 1, currentIndex + 1) else emptyList()
-        return copy(currentId = id, resumeAfterStop = false,
+        return copy(currentId = entries[target].id, stopAfterId = marker, resumeAfterStop = false,
             consumedIds = consumedIds + forward.map { it.id },
             replayIds = (replayIds - forward.map { it.id }.toSet()) + replays.map { it.id },
             scheduledIds = scheduledIds.filter { scheduled -> entries.indexOfFirst { it.id == scheduled } > target })
+            .also { it.cachedCurrentIndex = target }
     }
 
     fun reorder(originalIds: List<String>, id: String, index: Int): TrackQueue {
@@ -94,12 +108,16 @@ internal data class TrackQueue(
         val indices = if (direction > 0) (currentIndex + 1)..entries.lastIndex else (currentIndex - 1) downTo 0
         val next = indices.firstOrNull { available(entries[it].trackId) }
         val marker = stopAfterId?.takeIf { id -> entries.any { it.id == id && available(it.trackId) } }
-        if (direction < 0) return if (next == null) copy(stopAfterId = marker) else select(entries[next].id).copy(stopAfterId = marker)
+        if (direction < 0) {
+            if (next != null) return selectAt(next, marker)
+            return copy(stopAfterId = marker).also { it.cachedCurrentIndex = currentIndex }
+        }
         val passed = entries.subList(currentIndex.coerceAtLeast(0), next ?: entries.size).mapTo(HashSet()) { it.id }
         return copy(currentId = next?.let { entries[it].id } ?: currentId, stopAfterId = marker,
             consumedIds = consumedIds + passed, replayIds = replayIds - passed,
             resumeAfterStop = if (next == null) resumeAfterStop else false,
             scheduledIds = if (next == null) scheduledIds else scheduledIds.filter { id -> entries.indexOfFirst { it.id == id } > next })
+            .also { it.cachedCurrentIndex = next ?: currentIndex }
     }
 
     /** Move consumed, non-replay tail occurrences into history before the current occurrence. */
@@ -139,9 +157,16 @@ internal data class TrackQueue(
     }
 
     companion object {
-        fun fromTracks(ids: List<String>, selected: String?, shuffle: Boolean = false): TrackQueue {
+        // Keep Java-serialized demo sessions readable after adding the transient cache.
+        private const val serialVersionUID = 6222741187841300484L
+
+        fun occurrences(ids: List<String>): List<QueueOccurrence> {
             val session = UUID.randomUUID().toString()
-            val entries = ids.mapIndexed { index, track -> QueueOccurrence(track, "$session:$index") }
+            return ids.mapIndexed { index, track -> QueueOccurrence(track, "$session:$index") }
+        }
+
+        fun fromTracks(ids: List<String>, selected: String?, shuffle: Boolean = false): TrackQueue {
+            val entries = occurrences(ids)
             val current = entries.firstOrNull { it.trackId == selected }
             val ordered = if (shuffle && current != null) listOf(current) + entries.filterNot { it.id == current.id }.shuffled() else entries
             return TrackQueue(ordered, current?.id, originalEntries = entries,
