@@ -35,6 +35,14 @@ RETIRED_ASSETS = {
     'app-drawer/refresh-apps.svg',
     'app-drawer/search-apps.svg',
     'settings-screen/settings-icon.svg',
+    'track-collections/playlist-button-toggle-on.svg',
+}
+FOREGROUND_BACKGROUND_IDS = {
+    ('app-drawer-redesign', 'search_bar'): 'rect307',
+    ('app-drawer-redesign', 'system_settings_button'): 'rect117-3',
+    ('app-drawer-redesign', 'refresh_apps_button'): 'rect212',
+    ('settings-screen', 'customize_button'): 'rect117-3',
+    ('settings-screen', 'reset_all_button'): 'rect212',
 }
 cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
 jars = sorted(str(p) for p in cache.rglob('*.jar') if not p.name.endswith(('-sources.jar', '-javadoc.jar')))
@@ -123,6 +131,18 @@ def import_analog_clock(source):
         print(target.relative_to(ROOT))
 
 
+def export_panel(source, filename, width):
+    # Preserve the transformed elliptical highlight at the reference layout width.
+    target = DEST.parent / 'drawable-nodpi' / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['inkscape', str(source), '--export-type=png',
+                    f'--export-width={width}', f'--export-filename={target}'], check=True)
+    print(target.relative_to(ROOT))
+
+
+if args.group in (None, 'app-drawer') and args.asset in (None, 'dock-redesign01'):
+    export_panel(ROOT / 'design/screens/app-drawer/re-design/dock-redesign01.svg', 'drawer_dock_panel.png', 880)
+
 assets = ROOT / 'design/assets'
 for source in sorted(assets.rglob('*.svg')):
     # Branding has separate adaptive layers and legacy PNG exports.
@@ -131,13 +151,19 @@ for source in sorted(assets.rglob('*.svg')):
     if source.relative_to(assets).as_posix() in RETIRED_ASSETS:
         continue
     analog_clock = source.parent.parent.name == 'analog-clocks'
-    asset_group = source.parent.parent.name if analog_clock or source.parent.name == 'app-drawer-redesign' else source.parent.name
+    collections_redesign = source.parent == assets / 'track-collections/redesign01'
+    player_redesign = source.parent == assets / 'main-player/re-design'
+    nested_group = analog_clock or collections_redesign or player_redesign or source.parent.name == 'app-drawer-redesign'
+    asset_group = source.parent.parent.name if nested_group else source.parent.name
     if args.group and asset_group != args.group:
         continue
     if args.asset and source.stem != args.asset:
         continue
     if analog_clock:
         import_analog_clock(source)
+        continue
+    if collections_redesign and source.stem == 'panel':
+        export_panel(source, 'collections_panel.png', 893)
         continue
     if source.parent.name == 'settings-screen' and source.stem == 'Law-gradient':
         # Android vectors cannot preserve the transformed elliptical radial gradients.
@@ -148,6 +174,8 @@ for source in sorted(assets.rglob('*.svg')):
         print(target.relative_to(ROOT))
         continue
     name = source.stem.replace('-', '_')
+    if collections_redesign and name.startswith('button_'):
+        name = f'panel_{name}'
     prefix = {'menu-page': 'menu', 'track-menu': 'track', 'playlists-screen': '', 'track-collections': 'collections', 'folders-screen': 'folder', 'long-press': 'options', 'queue-screen': 'queue', 'settings-screen': 'settings', 'welcome-onboarding': 'welcome', 'library-scan-onboarding': 'scan', 'app-drawer': 'drawer', 'folder-filter': 'folder_filter', 'about-sreen': ''}.get(asset_group, 'player')
     prepared = WORK / f'{prefix}_{source.name}'
     # Outlining text preserves Inter lettering in menu/repeat-one without a runtime SVG library.
@@ -159,9 +187,12 @@ for source in sorted(assets.rglob('*.svg')):
     # removed. Scripts have no drawable content and are unsupported by Svg2Vector.
     tree = ET.parse(prepared)
     root = tree.getroot()
+    old_background = FOREGROUND_BACKGROUND_IDS.get((source.parent.name, name))
     for parent in root.iter():
         for child in list(parent):
-            if child.tag == '{http://www.w3.org/2000/svg}script':
+            if child.tag == '{http://www.w3.org/2000/svg}script' or (
+                old_background is not None and child.get('id') == old_background
+            ):
                 parent.remove(child)
     tree.write(prepared, encoding='utf-8', xml_declaration=True)
     if name == 'volume_slider':
@@ -189,5 +220,17 @@ for source in sorted(assets.rglob('*.svg')):
         # Compose parses these attributes on API 23 as well; platform-only lint cannot infer that.
         xml = xml.replace('<vector ', '<!-- Loaded with Compose painterResource; gradient/fillType verified on API 23. -->\n<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedAttribute" ', 1)
     target.write_text(xml)
+    pressed_fills = {
+        ('main-player', 'play_button01'): ('#ffffff', '#ff7f2a'),
+        ('main-player', 'pause_button01'): ('#ffffff', '#ff7f2a'),
+        ('app-drawer', 'menu_button_background'): ('#222233', '#944e20'),
+        ('app-drawer', 'search_action_background'): ('#2a2a3c', '#944e20'),
+        ('track-menu', 'shuffle_all_button'): ('#222233', '#944e20'),
+    }.get((asset_group, name))
+    if pressed_fills is not None:
+        resting_fill, pressed_fill = pressed_fills
+        pressed = target.with_name(f'{target.stem}_pressed.xml')
+        pressed.write_text(xml.replace(f'android:fillColor="{resting_fill}"', f'android:fillColor="{pressed_fill}"', 1))
+        print(pressed.relative_to(ROOT))
     if name == 'no_album_art':
         (DEST.parent / 'drawable-nodpi/player_no_album_art.png').unlink(missing_ok=True)

@@ -22,7 +22,7 @@ import com.example.clocarmus.R
 /** Drag state is only a preview. Commit against the original identities, never an old queue snapshot. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun QueuePane(grid: PlayerGrid, queue: TrackQueue, tracks: List<TrackMenuEntry>, playing: Boolean, shuffle: Boolean,
+internal fun QueuePane(grid: PlayerGrid, queue: TrackQueue, tracksById: Map<String, TrackMenuEntry>, playing: Boolean, shuffle: Boolean,
     scroll: LazyListState, inactivity: BrowsingReturnInactivity, interactive: Boolean,
     onBack: () -> Unit, onSelect: (String) -> Unit, onOptions: (QueueOccurrence) -> Unit,
     onReorder: (List<String>, String, Int) -> Unit) {
@@ -32,7 +32,6 @@ internal fun QueuePane(grid: PlayerGrid, queue: TrackQueue, tracks: List<TrackMe
     val rowPx = with(density) { ((126f * grid.scale).dp.roundToPx() + (14f * grid.scale).dp.roundToPx()).toFloat() }
     val viewportPx = with(density) { (726f * grid.scale).dp.toPx() }
     val ids = remember(queue.entries) { queue.entries.map { it.id } }
-    val tracksById = remember(tracks) { tracks.associateBy { it.id } }
     ReorderableTrackList(
         grid.place(53f, 277f, 827f, 726f), grid, queue.entries, ids, scroll, interactive,
         trailingGap = true, onMove = onReorder,

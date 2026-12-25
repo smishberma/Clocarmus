@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="79" viewBox="0 0 54.032 11.233">
+  <defs>
+    <linearGradient id="top-highlight" x1="0" y1="-2.812" x2="0" y2="1.792" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bottom-highlight" x1="53.98" y1="22.793" x2="44.73" y2="5.675" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="54.032" height="11.233" rx="5.6165" fill="#2a2a3c"/>
+  <path fill="url(#top-highlight)"
+    d="M5.616 0c-.297 0-.588 .023-.872 .067-.152 .196-.294 .4-.425 .612.416-.098 .85-.149 1.297-.149H48.416c.447 0 .881 .052 1.297 .149-.131-.212-.273-.416-.425-.612-.284-.044-.575-.067-.872-.067z"/>
+  <path fill="url(#bottom-highlight)"
+    d="M52.118 1.386c.863 .987 1.385 2.281 1.385 3.701 0 3.111-2.505 5.616-5.616 5.616H27.365v.529h21.051c3.111 0 5.616-2.505 5.616-5.616 0-1.691-.74-3.202-1.915-4.23z"/>
+</svg>

@@ -90,10 +90,10 @@ internal fun DonationPane(grid: PlayerGrid, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding((8f * grid.scale).dp))
         }
     }
-    CollectionsButton("Copy address", grid, 291f, 688f) {
+    CollectionsButton("Copy address", grid, 291f, 688f, originalArtwork = true) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Bitcoin address", bitcoinAddress))
         Toast.makeText(context, "Bitcoin address copied", Toast.LENGTH_SHORT).show()
     }
-    CollectionsButton("Close", grid, 291f, 900f, onClose)
+    CollectionsButton("Close", grid, 291f, 900f, onClick = onClose)
 }

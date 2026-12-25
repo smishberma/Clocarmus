@@ -1,0 +1,39 @@
+<!-- Loaded with Compose painterResource; gradient/fillType verified on API 23. -->
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedAttribute" xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="380dp"
+    android:height="79dp"
+    android:viewportWidth="54.032"
+    android:viewportHeight="11.233">
+  <path
+      android:pathData="M5.616,0L48.416,0A5.616,5.616 0,0 1,54.032 5.616L54.032,5.616A5.616,5.616 0,0 1,48.416 11.233L5.616,11.233A5.616,5.616 0,0 1,0 5.616L0,5.616A5.616,5.616 0,0 1,5.616 0z"
+      android:fillColor="#2a2a3c"/>
+  <path
+      android:pathData="M5.616,0c-0.297,0 -0.588,0.023 -0.872,0.067 -0.152,0.196 -0.294,0.4 -0.425,0.612 0.416,-0.098 0.85,-0.149 1.297,-0.149H48.416c0.447,0 0.881,0.052 1.297,0.149 -0.131,-0.212 -0.273,-0.416 -0.425,-0.612 -0.284,-0.044 -0.575,-0.067 -0.872,-0.067z">
+    <aapt:attr name="android:fillColor">
+      <gradient
+          android:startX="0"
+          android:startY="-2.812"
+          android:endX="0"
+          android:endY="1.792"
+          android:type="linear">
+        <item android:offset="0" android:color="#FFFFFFFF"/>
+        <item android:offset="1" android:color="#00FFFFFF"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path
+      android:pathData="M52.118,1.386c0.863,0.987 1.385,2.281 1.385,3.701 0,3.111 -2.505,5.616 -5.616,5.616H27.365v0.529h21.051c3.111,0 5.616,-2.505 5.616,-5.616 0,-1.691 -0.74,-3.202 -1.915,-4.23z">
+    <aapt:attr name="android:fillColor">
+      <gradient
+          android:startX="53.98"
+          android:startY="22.793"
+          android:endX="44.73"
+          android:endY="5.675"
+          android:type="linear">
+        <item android:offset="0" android:color="#FFFFFFFF"/>
+        <item android:offset="1" android:color="#00FFFFFF"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+</vector>

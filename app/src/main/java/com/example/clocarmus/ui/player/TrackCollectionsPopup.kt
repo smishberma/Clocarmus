@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -33,8 +34,7 @@ internal fun TrackCollectionsPopup(
     CollectionsButton("Create playlist", grid, 55f, onClick = onCreate)
     CollectionsButton("Close", grid, 511f, onClick = onClose)
     // The panel consumes blank-space taps; the covered player controls are also absent.
-    Box(grid.place(51f, 304f, 893f, 759f).clip(RoundedCornerShape((75f * grid.scale).dp))
-        .background(Color(0xff333333)).pointerInput(Unit) { detectTapGestures {} })
+    GradientPanelBackground(grid.place(51f, 304f, 893f, 759f).pointerInput(Unit) { detectTapGestures {} })
     Image(painterResource(R.drawable.collections_playlist_button_untoggled), null, grid.place(287f, 316f, 82f, 82f))
     PlayerLabel("ADD/REMOVE TO", grid.place(378f, 330f, 400f, 55f), 40f * grid.scale,
         alignment = Alignment.CenterStart, bold = true)
@@ -86,13 +86,43 @@ private fun CollectionMembershipRow(grid: PlayerGrid, name: String, checked: Boo
 }
 
 @Composable
-internal fun CollectionsButton(label: String, grid: PlayerGrid, x: Float, y: Float = 169f, onClick: () -> Unit) {
+internal fun GradientPanelBackground(
+    modifier: Modifier, contentScale: ContentScale = ContentScale.FillBounds,
+    alignment: Alignment = Alignment.Center
+) {
+    Image(painterResource(R.drawable.collections_panel), null, modifier, alignment = alignment, contentScale = contentScale)
+}
+
+@Composable
+internal fun CroppedGradientPanelBackground(modifier: Modifier) {
+    // Keep the upper-right highlight and crop out the source panel's rounded corners.
+    GradientPanelBackground(modifier, contentScale = ContentScale.Crop,
+        alignment = BiasAlignment(horizontalBias = 0f, verticalBias = -0.7f))
+}
+
+@Composable
+internal fun CollectionsButton(
+    label: String, grid: PlayerGrid, x: Float, y: Float = 169f,
+    originalArtwork: Boolean = false, onClick: () -> Unit
+) {
+    PanelButton(label.uppercase(java.util.Locale.ROOT), grid.place(x, y, 419f, 113f),
+        36f * grid.scale,
+        restingArtwork = if (originalArtwork) R.drawable.collections_button_unpressed else R.drawable.collections_panel_button_unpressed,
+        pressedArtwork = if (originalArtwork) R.drawable.collections_button_pressed else R.drawable.collections_panel_button_pressed,
+        onClick = onClick)
+}
+
+@Composable
+internal fun PanelButton(
+    label: String, modifier: Modifier, textSize: Float,
+    restingArtwork: Int, pressedArtwork: Int, onClick: () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    Box(grid.place(x, y, 419f, 113f).clip(RoundedCornerShape(percent = 50))
+    val artwork = if (pressed) pressedArtwork else restingArtwork
+    Box(modifier.clip(RoundedCornerShape(percent = 50))
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)) {
-        Image(painterResource(if (pressed) R.drawable.collections_button_pressed else R.drawable.collections_button_unpressed),
-            null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        PlayerLabel(label.uppercase(java.util.Locale.ROOT), Modifier.fillMaxSize(), 36f * grid.scale, bold = true)
+        Image(painterResource(artwork), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        PlayerLabel(label, Modifier.fillMaxSize(), textSize, bold = true)
     }
 }

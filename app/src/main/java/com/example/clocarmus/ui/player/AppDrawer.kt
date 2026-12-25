@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -57,6 +58,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.example.clocarmus.ui.theme.InterFontFamily
 import org.json.JSONArray
@@ -259,7 +261,10 @@ internal fun AppDrawer(
         val keyboardHeight = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp().value }
         val availableHeight = 1236f - keyboardHeight / grid.scale
         if (!popup) {
-            DrawerAsset(R.drawable.drawer_search_bar, "Search apps", grid.place(113f, 43f, 657f, 84f)) {
+            DrawerAsset(
+                R.drawable.drawer_search_bar, "Search apps", grid.place(113f, 43f, 657f, 84f),
+                background = R.drawable.player_search_bar_redesign01
+            ) {
                 dismissMenu()
                 search = true
             }
@@ -270,10 +275,18 @@ internal fun AppDrawer(
                 Modifier.size(((if (menuOpen) 71f else 44f) * grid.scale).dp),
             ) { onMenuChanged(!menuOpen) }
             if (menuOpen) {
-                DrawerAsset(R.drawable.drawer_system_settings_button, "System settings", grid.place(250f, 189f, 500f, 95f)) {
+                DrawerAsset(
+                    R.drawable.drawer_system_settings_button, "System settings", grid.place(250f, 189f, 500f, 95f),
+                    background = R.drawable.drawer_menu_button_background,
+                    pressedBackground = R.drawable.drawer_menu_button_background_pressed
+                ) {
                     launch(Intent(Settings.ACTION_SETTINGS))
                 }
-                DrawerAsset(R.drawable.drawer_refresh_apps_button, "Refresh apps", grid.place(250f, 343f, 500f, 95f)) {
+                DrawerAsset(
+                    R.drawable.drawer_refresh_apps_button, "Refresh apps", grid.place(250f, 343f, 500f, 95f),
+                    background = R.drawable.drawer_menu_button_background,
+                    pressedBackground = R.drawable.drawer_menu_button_background_pressed
+                ) {
                     catalog?.refresh()
                     dismissMenu()
                 }
@@ -337,13 +350,17 @@ internal fun AppDrawer(
             LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
             val top = if (keyboardHeight > 0f) 150f else 240f
             val bottom = minOf(1100f, availableHeight - 40f).coerceAtLeast(top + 250f)
-            Box(grid.place(70f, top, 860f, bottom - top).clip(RoundedCornerShape((56f * grid.scale).dp)).background(Color(0xff333333)))
-            BasicTextField(query, { query = it }, grid.place(110f, top + 30f, 780f, 90f).background(Color(0xff555555), RoundedCornerShape((24f * grid.scale).dp))
+            GradientPanelBackground(grid.place(70f, top, 860f, bottom - top))
+            BasicTextField(query, { query = it }, grid.place(110f, top + 30f, 780f, 90f).background(Color.White, RoundedCornerShape((24f * grid.scale).dp))
                 .padding((16f * grid.scale).dp).focusRequester(focus).semantics { contentDescription = "App name" },
-                singleLine = true, textStyle = TextStyle(color = Color.White, fontFamily = InterFontFamily, fontSize = (34f * grid.scale).sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), decorationBox = { field ->
-                    if (query.isEmpty()) PlayerLabel("Search apps", Modifier.fillMaxSize(), 34f * grid.scale, alignment = Alignment.CenterStart, color = Color.LightGray)
-                    field()
+                singleLine = true, textStyle = TextStyle(color = Color.Black, fontFamily = InterFontFamily,
+                    fontSize = (34f * grid.scale).sp, textAlign = TextAlign.Left),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.Black), decorationBox = { field ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (query.isEmpty()) PlayerLabel("Search apps", Modifier.fillMaxWidth(), 34f * grid.scale,
+                            alignment = Alignment.CenterStart, color = Color.Black)
+                        Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { field() }
+                    }
                 })
             val results = apps.orEmpty().filter { drawerNameMatches(it.label, query) }.distinctBy { it.component }
             LazyColumn(grid.place(110f, top + 150f, 780f, bottom - top - 190f), state = searchScroll) {
@@ -359,13 +376,16 @@ internal fun AppDrawer(
                     }
                 }
             }
-            DrawerPill(grid, "Clear", 90f, top - 110f, 380f) { query = "" }
-            DrawerPill(grid, "Close", 530f, top - 110f, 380f, action = ::closeSearch)
+            DrawerSearchAction(grid, "Clear", 90f, top - 110f) { query = "" }
+            DrawerSearchAction(grid, "Close", 530f, top - 110f, onClick = ::closeSearch)
         } else {
             val identity = options!!
             val app = snapshot?.appsById?.get(identity)
             val isPinned = identity in pins
-            Box(grid.place(120f, 400f, 760f, 338f).clip(RoundedCornerShape((56f * grid.scale).dp)).background(Color(0xff4b4b4b)))
+            GradientPanelBackground(
+                grid.place(120f, 400f, 760f, 338f).clip(RoundedCornerShape((56f * grid.scale).dp)),
+                contentScale = ContentScale.Crop
+            )
             DrawerAppIcon(app, null, grid.place(189f, 455f, 168f, 168f))
             PlayerLabel(app?.label ?: APP_UNAVAILABLE, grid.place(140f, 645f, 266f, 50f),
                 (if (app == null) 30f else 34f) * grid.scale, marquee = true)
@@ -409,7 +429,9 @@ private fun DrawerDock(
     onOptions: (DrawerPin<DrawerApp>) -> Unit,
 ) {
     Box(grid.place(60f, 857f, 880f, 237f)
-        .clip(RoundedCornerShape((66f * grid.scale).dp)).background(Color(0xff333333))) {
+        .clip(RoundedCornerShape((66f * grid.scale).dp))) {
+        Image(painterResource(R.drawable.drawer_dock_panel), null, Modifier.matchParentSize(),
+            contentScale = ContentScale.FillBounds)
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = pages > 1) { page ->
             if (pins.isEmpty() && pinsLoaded) {
                 PlayerLabel("No pinned apps", Modifier.fillMaxSize(), 36f * grid.scale)
@@ -486,14 +508,21 @@ private fun DrawerAppIcon(app: DrawerApp?, label: String?, modifier: Modifier) {
 
 @Composable
 private fun DrawerAsset(
-    icon: Int, label: String, modifier: Modifier, artwork: Modifier = Modifier.fillMaxSize(), action: () -> Unit,
+    icon: Int, label: String, modifier: Modifier, artwork: Modifier = Modifier.fillMaxSize(),
+    background: Int? = null, pressedBackground: Int? = null, action: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val activeBackground = if (pressed) pressedBackground ?: background else background
     Box(modifier.semantics { contentDescription = label }
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = action),
         contentAlignment = Alignment.Center) {
-        Image(painterResource(icon), null, artwork.alpha(if (pressed) .75f else 1f))
+        Box(artwork.alpha(if (pressed && pressedBackground == null) .75f else 1f)) {
+            if (activeBackground != null) {
+                Image(painterResource(activeBackground), null, Modifier.matchParentSize())
+            }
+            Image(painterResource(icon), null, Modifier.fillMaxSize())
+        }
     }
 }
 
@@ -517,21 +546,31 @@ internal fun Modifier.observeCompletedTaps(
     }
 
 @Composable
-private fun DrawerPill(grid: PlayerGrid, label: String, x: Float, y: Float, width: Float, enabled: Boolean = true, icon: Int? = null, action: () -> Unit) {
+private fun DrawerSearchAction(grid: PlayerGrid, label: String, x: Float, y: Float, onClick: () -> Unit) {
+    PanelButton(label, grid.place(x, y, 380f, 79f), 34f * grid.scale,
+        R.drawable.drawer_search_action_background, R.drawable.drawer_search_action_background_pressed, onClick)
+}
+
+@Composable
+private fun DrawerPill(
+    grid: PlayerGrid, label: String, x: Float, y: Float, width: Float,
+    enabled: Boolean = true, icon: Int, action: () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    Row(grid.place(x, y, width, 79f).clip(RoundedCornerShape(percent = 50))
-        .background(if (pressed) Color.White else Color(0xff707070))
+    Box(grid.place(x, y, width, 79f).clip(RoundedCornerShape(percent = 50))
+        .background(if (pressed) Color.White else Color.Transparent)
         .alpha(if (enabled) 1f else .5f)
-        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (icon == null) Arrangement.Center else Arrangement.Start) {
-        if (icon != null) {
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action)) {
+        if (!pressed) OptionButtonArtwork(Modifier.matchParentSize())
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width((30f * grid.scale).dp))
             Image(painterResource(icon), null, Modifier.size((30f * grid.scale).dp),
                 colorFilter = ColorFilter.tint(if (pressed) Color.Black else Color.White))
             Spacer(Modifier.width((18f * grid.scale).dp))
+            PlayerLabel(label, Modifier.height((60f * grid.scale).dp), 34f * grid.scale, bold = true,
+                color = if (pressed) Color.Black else Color.White)
         }
-        PlayerLabel(label, Modifier.height((60f * grid.scale).dp), 34f * grid.scale, bold = true, color = if (pressed) Color.Black else Color.White)
     }
 }
 

@@ -18,10 +18,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -31,6 +37,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
+import kotlin.math.ceil
+
+internal const val SETTINGS_BUTTON_BACKGROUND_ALPHA = 0.9f
+internal const val NESTED_SETTINGS_BUTTON_BACKGROUND_ALPHA = 0.75f
 
 internal class SettingsShortcut(initiallyOpen: Boolean) {
     var open by mutableStateOf(initiallyOpen)
@@ -82,20 +92,34 @@ internal fun SettingsAction(
     rounded: Boolean = true,
     navigates: Boolean = false,
     enabled: Boolean = true,
+    backgroundColor: Color = Color(0xff333333),
+    edgeHighlights: Boolean = rounded,
+    backgroundAlpha: Float = if (edgeHighlights) NESTED_SETTINGS_BUTTON_BACKGROUND_ALPHA else 1f,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(percent = if (rounded) 50 else 0)
+    val background = if (edgeHighlights) {
+        val artwork = painterResource(if (pressed) R.drawable.drawer_menu_button_background_pressed
+            else R.drawable.drawer_menu_button_background)
+        Modifier.settingsActionArtwork(artwork, backgroundAlpha)
+    } else {
+        Modifier.clip(RoundedCornerShape(percent = if (rounded) 50 else 0))
+            .background((if (pressed) Color.White else backgroundColor).copy(alpha = backgroundAlpha))
+    }
     val inset = when {
         !rounded -> 68f
         icon != null -> 50f
         else -> 37f
     }
-    val foreground = if (pressed) Color.Black else if (enabled) Color.White else Color.Gray
+    val foreground = when {
+        pressed && !edgeHighlights -> Color.Black
+        enabled -> Color.White
+        else -> Color.Gray
+    }
     Row(
         modifier.fillMaxWidth().height((height * scale).dp)
-            .clip(shape).background(if (pressed) Color.White else Color(0xff333333))
+            .then(background)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled,
                 role = Role.Button, onClick = onClick)
             .padding(horizontal = (inset * scale).dp),
@@ -110,6 +134,40 @@ internal fun SettingsAction(
             Image(painterResource(R.drawable.settings_button_forward_settings), null,
                 Modifier.padding(start = (25f * scale).dp).size((18f * scale).dp, (33f * scale).dp),
                 colorFilter = ColorFilter.tint(foreground))
+        }
+    }
+}
+
+private fun Modifier.settingsActionArtwork(painter: Painter, alpha: Float) = drawWithCache {
+    val artworkScale = minOf(size.width / painter.intrinsicSize.width, size.height / painter.intrinsicSize.height)
+    val artworkSize = Size(painter.intrinsicSize.width * artworkScale, painter.intrinsicSize.height * artworkScale)
+    val centerY = (size.height - artworkSize.height) / 2f
+    val extraWidth = size.width - artworkSize.width
+
+    // Each end includes its complete curve. Extend only the straight middle of the artwork.
+    val endWidth = ceil(artworkSize.height * 0.6f)
+    val rightEnd = size.width - endWidth
+    val artworkMiddle = artworkSize.width - 2f * endWidth
+    onDrawBehind {
+        translate(top = centerY) {
+            if (extraWidth < 0.5f || artworkMiddle <= 0f) {
+                with(painter) { draw(artworkSize, alpha = alpha) }
+            } else {
+                clipRect(right = endWidth) {
+                    with(painter) { draw(artworkSize, alpha = alpha) }
+                }
+                clipRect(left = endWidth, right = rightEnd) {
+                    scale(scaleX = (artworkMiddle + extraWidth) / artworkMiddle, scaleY = 1f,
+                        pivot = Offset(endWidth, 0f)) {
+                        with(painter) { draw(artworkSize, alpha = alpha) }
+                    }
+                }
+                clipRect(left = rightEnd) {
+                    translate(left = extraWidth) {
+                        with(painter) { draw(artworkSize, alpha = alpha) }
+                    }
+                }
+            }
         }
     }
 }

@@ -62,6 +62,30 @@ class ShuffleSessionTest {
     private fun track(id: String, title: String, artist: String = "Artist", album: String = "Album", available: Boolean = true) =
         TrackMenuEntry(title, artist, album, id = id, available = available, genres = listOf("Rock"))
 
+    @Test fun membershipInputsFollowOnlyTheActiveCollection() {
+        val base = snapshot(track("a", "A"), track("b", "B"), playlists = PlaylistLibrary(
+            custom = listOf(SavedPlaylist("trip", "Trip", listOf("a", "b")), SavedPlaylist("other", "Other"))
+        ))
+        val trip = ShuffleCollection(kind = "playlist", token = "trip")
+        val favorites = ShuffleCollection(kind = "playlist", token = FAVORITES)
+        val recent = ShuffleCollection(kind = "playlist", token = RECENT_PLAYED)
+        val unrelated = base.copy(playlists = base.playlists.rename("trip", "New name").add("other", "a", 1))
+        val played = unrelated.copy(playlists = unrelated.playlists.playbackStarted(base.tracks.first(), 2))
+        assertTrue(trip.sharesMembershipInputs(base, played))
+        assertTrue(favorites.sharesMembershipInputs(base, played))
+        assertFalse(recent.sharesMembershipInputs(base, played))
+        assertFalse(trip.sharesMembershipInputs(base, base.copy(playlists = base.playlists.reorder("trip", "b", 0))))
+        val emptied = base.copy(playlists = base.playlists.remove("trip", "a").remove("trip", "b"))
+        assertFalse(trip.sharesMembershipInputs(emptied, emptied.copy(playlists = emptied.playlists.delete("trip"))))
+        assertFalse(favorites.sharesMembershipInputs(base, base.copy(playlists = base.playlists.add(FAVORITES, "a", 2))))
+        val filtered = base.withTracks(base.records, setOf("a"))
+        assertFalse(trip.sharesMembershipInputs(base, filtered))
+        val folder = ShuffleCollection(kind = "folder")
+        assertTrue(folder.sharesMembershipInputs(base, played))
+        assertFalse(folder.sharesMembershipInputs(base, base.copy(folders = FolderTree(emptyList()))))
+        assertFalse(trip.sharesMembershipInputs(base, base.copy(ready = false)))
+    }
+
     @Test fun searchScopeAndNormalizedQueryIdentitySurviveMembershipChanges() {
         val source = ShuffleCollection(kind = "artist", artist = "Artist", genre = "rock", query = "Sun")
         val first = snapshot(track("a", "Sunrise"), track("x", "Sunshine", artist = "Other"))

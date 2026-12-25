@@ -25,7 +25,8 @@ internal data class PlaylistLibrary(
     }
     fun create(name: String): PlaylistLibrary = if (nameError(name) != null) this else
         copy(custom = custom + SavedPlaylist(UUID.randomUUID().toString(), name.trim()))
-    fun contains(id: String, track: String) = track in trackIds(id)
+    fun contains(id: String, track: String) =
+        if (id == FAVORITES) favorites.any { it.id == track } else track in trackIds(id)
     fun hasMembership(track: String) = contains(FAVORITES, track) || custom.any { track in it.tracks }
     fun toggleMembership(id: String, track: String, now: Long): PlaylistLibrary =
         if (contains(id, track)) remove(id, track) else add(id, track, now)
@@ -54,6 +55,7 @@ internal data class PlaylistLibrary(
         copy(imported = (imported + TimedTrack(track, now)).sortedByDescending { it.timestamp })
     fun playbackStarted(track: TrackMenuEntry, now: Long): PlaylistLibrary = if (!track.available) this else
         copy(played = boundedRecent(played.filterNot { it.id == track.id } + TimedTrack(track.id, now)))
+
     fun trackIds(id: String): List<String> = when (id) {
         FAVORITES -> favorites.asReversed().sortedByDescending { it.timestamp }.map { it.id }
         RECENT_ADDED -> imported.take(50).map { it.id }
@@ -61,6 +63,15 @@ internal data class PlaylistLibrary(
         else -> custom.firstOrNull { it.id == id }?.tracks.orEmpty()
     }
 }
+
+/** Raw inputs to the playlist order. A missing custom playlist has no input. */
+internal fun PlaylistLibrary.trackOrderInput(id: String): List<*>? = when (id) {
+    FAVORITES -> favorites
+    RECENT_ADDED -> imported
+    RECENT_PLAYED -> played
+    else -> custom.firstOrNull { it.id == id }?.tracks
+}
+
 // Resolve the target in the latest full order, including tracks hidden from the browser.
 internal fun PlaylistLibrary.movePlaylistTrack(playlistId: String, trackId: String, targetId: String): PlaylistLibrary {
     val order = trackIds(playlistId)

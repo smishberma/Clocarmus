@@ -129,6 +129,13 @@ See [current reader contracts and validation](taglib-reader.md) and the
 
 `ClocarmusApplication.library` owns a process-scoped `LocalLibrary`. Its state flow publishes immutable, versioned snapshots. Database access, recursive provider queries, hashing, metadata extraction and artwork decoding run on IO. Startup readiness does not wait for scanning. Normal browsers consume repository snapshots; reference previews keep deterministic fixtures.
 
+Scan progress and playlist edits share the previous snapshot's record index,
+visible tracks, track index and folder tree. Directory changes rebuild the tree
+and reuse track indexes when the records and excluded IDs stay the same.
+Changing the excluded IDs rebuilds the visible tracks and their index while
+retaining the full record index. Record changes rebuild both indexes before
+publication, including when a track goes offline or reconnects.
+
 `local-library.db` schema 1 stores unique physical locations, stable app IDs, cached records, directory listings and playlist state. Record/membership changes share a SQLite transaction. Payloads currently use Java serialization inside the private database: model changes require an explicit schema migration and backwards-compatible decoding. Do not silently rebuild this database when changing its payload classes. Demo playlist names migrate once; sample track memberships and queues are not treated as imported music.
 
 Only selected SAF trees are traversed. Location identity is provider authority plus the opaque document ID; tree-qualified URIs remain the access handles. This deduplicates overlapping grants from the same provider. Providers exposing the same physical file through unrelated authorities/IDs cannot be confidently deduplicated by this rule. Content equality alone never merges physical copies.
@@ -161,7 +168,7 @@ Source configuration changes invalidate outstanding scanner writes. The existing
 
 This is the first library implementation, not the end of Phase 3. Initial service-backed decoding, audio focus, and actual playback-start history are now connected as described below. The demo timer is restricted to reference fixtures.
 
-Platform metadata currently provides title, artist, album, album artist, release year, disc/track number, duration, genre, composer and embedded artwork. Track info keeps raw fields separate from display fallbacks. Comment, Description, Copyright, Publisher and an independently tagged album total are not fully parsed; unsupported fields say “Not read”, rather than claiming the file tag is empty. Broader format-specific/multiple-artist tag extraction remains work. Container creation timestamps are never substituted for release years. Album totals are never inferred from container stream count or library membership.
+Platform metadata currently provides title, artist, album, album artist, release year, disc/track number, duration, genre, composer and embedded artwork. Track info keeps raw fields separate from display fallbacks and shows Artist(s), Album, Year, Total album tracks, Track number and Composer alongside file details. Both readers use a compound track number such as `3/12` for the album total and report “Not read” when that total is unavailable. Existing serialized tag snapshots retain their class version and skip retired fields during deserialization. Broader format-specific/multiple-artist tag extraction remains work. Container creation timestamps are never substituted for release years. Album totals are never inferred from container stream count or library membership.
 
 Track info resolves File path from the opened read-only descriptor via `/proc/self/fd` on IO. It shows the absolute filesystem path when available, otherwise the stored SAF URI (including disconnected sources and pipe-backed providers). Document IDs remain opaque and playback continues using SAF URIs; no additional storage permission or persisted format is introduced.
 
@@ -194,6 +201,17 @@ The synthetic `app/src/androidTest/assets/release-year.m4a` fixture is 100 ms of
 Implementation started 2026-11-12. This is the first real-audio slice of Phase 4; the stage remains in progress.
 
 `ClocarmusApplication.playback` owns one process session. Normal UI transport/queue state delegates to that controller; activity navigation/recreation and returning to the UI do not restore or replace a live session. Reference previews do not initialize playback. Existing real-library demo-session snapshots migrate once when no new checkpoint exists; fixture queues are excluded.
+
+The player and queue rows use the library's track ID index. Each queue snapshot
+caches its current occurrence index in memory. Legacy Java-serialized sessions
+and playback checkpoints still restore the cursor from its occurrence ID.
+
+Playback uses the shared track index to skip scan progress and unrelated
+playlist updates. Folder collections also watch the folder tree, and playlist
+collections watch the active playlist's ordered membership inputs. Track
+availability and the active folder filter still affect the live queue.
+Favorites membership checks use the saved membership directly. The Favorites
+browser sorts by timestamp when its Favorites list changes.
 
 The non-exported `PlaybackService` hosts a platform `MediaSession` and MediaStyle notification. Explicit playback promotes it to a `mediaPlayback` foreground service before requesting focus. It is not stopped by task removal. Pausing relinquishes foreground status and focus; the paused session can reconnect while its process survives. Process death is not service survival: `START_NOT_STICKY` avoids synthesizing a Play command, and a new controller restores paused. The service and UI use the same controller for transport. No dependency, SDK, application identity, or library-database schema change was needed.
 

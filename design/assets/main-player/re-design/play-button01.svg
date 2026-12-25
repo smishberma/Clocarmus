@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="51.171875"
+   height="51.171875"
+   viewBox="0 0 13.539225 13.539226"
+   version="1.1"
+   id="svg1"
+   inkscape:version="1.4.4 (1:1.4.4+202605061435+dcaf3e7d9e)"
+   sodipodi:docname="01-main-player-screen.svg"
+   xml:space="preserve"
+   inkscape:export-filename="PNGs/main-player.png"
+   inkscape:export-xdpi="233.67665"
+   inkscape:export-ydpi="233.67665"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"><sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="true"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="px"
+     inkscape:zoom="0.68006813"
+     inkscape:cx="6497.1432"
+     inkscape:cy="3534.94"
+     inkscape:window-width="1536"
+     inkscape:window-height="796"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1"
+     labelstyle="below"
+     showguides="false"><inkscape:page
+       x="0"
+       y="0"
+       width="13.539225"
+       height="13.539226"
+       id="page1"
+       margin="0"
+       bleed="0" /></sodipodi:namedview><defs
+     id="defs1" /><g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(-1699.5495,-1862.09)"><path
+       id="path16"
+       style="fill:#ffffff;stroke:none;stroke-width:1.32292;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none"
+       d="m 1706.3191,1862.0901 a 6.7695398,6.7695398 0 0 0 -6.7696,6.7696 6.7695398,6.7695398 0 0 0 6.7696,6.7696 6.7695398,6.7695398 0 0 0 6.7696,-6.7696 6.7695398,6.7695398 0 0 0 -6.7696,-6.7696 z m -1.5472,3.9992 a 0.5693085,0.5693085 0 0 1 0.3044,0.076 l 3.8127,2.2014 a 0.56929887,0.56929887 0 0 1 0,0.986 l -3.8127,2.2009 a 0.5692983,0.5692983 0 0 1 -0.8537,-0.4925 v -4.4028 a 0.5693085,0.5693085 0 0 1 0.5493,-0.569 z" /></g></svg>

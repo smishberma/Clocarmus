@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemBars()
         volumeControlStream = AudioManager.STREAM_MUSIC
         if (::launcher.isInitialized) launcher.reconcile()
     }

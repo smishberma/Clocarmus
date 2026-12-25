@@ -70,7 +70,8 @@ internal fun LibraryScanScreen(summary: ScanSummary, indexed: Int, active: Boole
             }
             @Composable fun action(label: String, x: Float, click: () -> Unit) {
                 Box(place(x, 773f, 308f, 83f)) {
-                    CollectionsButton(label, PlayerGrid(1000*s*308/419, 1236*s*308/419), 0f, 0f, click)
+                    CollectionsButton(label, PlayerGrid(1000*s*308/419, 1236*s*308/419), 0f, 0f,
+                        originalArtwork = true, onClick = click)
                 }
             }
             if (active) action(if (cancelling) "Cancelling…" else "Cancel", 848f) { if (!cancelling && !saving) onCancel() }

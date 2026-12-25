@@ -44,15 +44,17 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
                     CompositionLocalProvider(LocalTrackOptions provides TrackOptionsEntry({ options = it }, false)) {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             TrackMenuPane(PlayerGrid(maxWidth.value, maxHeight.value), tracks, selected.value, false,
-                                scroll, "", {}, {}, {}, {}, { selected.value = it })
+                                scroll, "", {}, {}, {}, {}, { selected.value = it }, onShuffleAll = {})
                         }
                     }
                 }
             }
             await { scroll.layoutInfo.visibleItemsInfo.isNotEmpty() }
+            awaitNode("Shuffle all")
             assertTrue("Opening 10,000 tracks must not build every row: ${reads.get()}", reads.get() < 300)
             tapRail(bottom = true)
-            await { !scroll.canScrollForward && scroll.layoutInfo.visibleItemsInfo.any { it.index == 9_999 } }
+            await { !scroll.canScrollForward && scroll.layoutInfo.visibleItemsInfo.any { it.index == 10_000 } }
+            assertNull(find("Shuffle all"))
             assertTrue("Jumping to the end must not build intermediate rows: ${reads.get()}", reads.get() < 1_000)
             val last = clickable(awaitNode("Track 09999"))
             assertTrue(last.performAction(AccessibilityNodeInfo.ACTION_CLICK))
@@ -61,10 +63,32 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             await { options == "track:9999" }
             tapRail(bottom = false)
             await { scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0 }
+            awaitNode("Shuffle all")
             runBlocking { withContext(Dispatchers.Main) { scroll.scrollToItem(5_000, 12) } }
             await { scroll.firstVisibleItemIndex == 5_000 }
             instrumentation.runOnMainSync { selected.value = "track:5001" }
             await { scroll.firstVisibleItemIndex == 5_000 && scroll.firstVisibleItemScrollOffset == 12 }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testShuffleAllUsesAppliedSearchAndReturnsToThePlayer() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            click("All tracks")
+            awaitNode("Shuffle all")
+            search("tracks", "nonexistent title")
+            awaitNode("No matching tracks")
+            assertNull(find("Shuffle all"))
+            search("tracks", "Quartz")
+            awaitNode("Quartz")
+            click("Shuffle all")
+            awaitNode("Menu")
+            awaitNode("Quartz")
+            awaitNode("Pause")
+            assertNull(find("Search tracks"))
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

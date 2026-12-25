@@ -1,10 +1,13 @@
 package com.example.clocarmus.ui.player
 
 /** Pixel offsets for the custom scrollbar without measuring offscreen Compose rows. */
-internal class BrowserListGeometry(heights: IntArray, gap: Int) {
-    private val starts = IntArray(heights.size + 1).apply {
+internal class BrowserListGeometry(heights: IntArray, gap: Int, headerHeight: Int = 0) {
+    private val starts = IntArray(heights.size + if (headerHeight > 0) 2 else 1).apply {
+        val firstRow = if (headerHeight > 0) 1 else 0
+        this[firstRow] = headerHeight
         heights.forEachIndexed { index, height ->
-            this[index + 1] = this[index] + height + if (index < heights.lastIndex) gap else 0
+            val row = firstRow + index
+            this[row + 1] = this[row] + height + if (index < heights.lastIndex) gap else 0
         }
     }
     val totalHeight: Int get() = starts.last()

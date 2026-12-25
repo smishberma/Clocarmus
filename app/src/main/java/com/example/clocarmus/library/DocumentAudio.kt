@@ -95,8 +95,8 @@ internal suspend fun readPlatformAudio(context: Context, document: AudioDocument
             genres = tag(MediaMetadataRetriever.METADATA_KEY_GENRE)?.let { listOf(it) }.orEmpty(),
             tags = TrackTags(artists = listOfNotNull(artist), album = album, releaseDate = date,
                 trackNumber = number, composer = tag(MediaMetadataRetriever.METADATA_KEY_COMPOSER),
-                unreadFields = setOf("Comment", "Description", "Copyright", "Publisher") +
-                    if (number?.contains('/') == true) emptySet() else setOf("Total album tracks")), artworkPath = artwork
+                unreadFields = if (number?.contains('/') == true) emptySet() else setOf("Total album tracks")),
+            artworkPath = artwork
         ) to ""
     } finally { retriever.release() }
 }

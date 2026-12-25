@@ -14,8 +14,8 @@ class TrackTagsTest {
 
     @Test fun fileTypePrecedesTagsAndMissingTagsNeverUseLibraryFallbacks() {
         val fields = trackInfoContent(track()).fields
-        assertEquals(listOf("File type", "File path", "File size", "Artist(s)", "Album", "Year", "Comment", "Description",
-            "Total album tracks", "Track number", "Composer", "Copyright", "Publisher"), fields.map { it.first })
+        assertEquals(listOf("File type", "File path", "File size", "Artist(s)", "Album", "Year",
+            "Total album tracks", "Track number", "Composer"), fields.map { it.first })
         assertTrue(fields.all { it.second == null })
     }
 
@@ -34,19 +34,16 @@ class TrackTagsTest {
         assertEquals("2004", TrackTags(releaseDate = "2004").fields().toMap()["Year"])
     }
 
-    @Test fun blankValuesAreEmptyWhileMultilineCommentAndDescriptionStaySeparate() {
-        val longText = "A long line of text. ".repeat(100) + "\nA second line."
+    @Test fun blankValuesAreEmpty() {
         val fields = TrackTags(artists = listOf(" ", "\n"), album = "\t", releaseDate = " ",
-            comment = longText, description = "Independent description", composer = " ").fields().toMap()
+            composer = " ").fields().toMap()
         assertNull(fields["Artist(s)"]); assertNull(fields["Album"]); assertNull(fields["Year"])
         assertNull(fields["Composer"])
-        assertEquals(longText, fields["Comment"])
-        assertEquals("Independent description", fields["Description"])
     }
 
     @Test fun disconnectedTracksDistinguishCachedEmptyTagsFromNoCache() {
         val cached = trackInfoContent(track(TrackTags(), false))
-        assertEquals(13, cached.fields.size)
+        assertEquals(9, cached.fields.size)
         assertEquals("File unavailable — showing saved tags", cached.notice)
         val missing = trackInfoContent(track(available = false))
         assertTrue(missing.fields.isEmpty())
@@ -104,11 +101,25 @@ class TrackTagsTest {
     }
 
     @Test fun rawSnapshotSurvivesStorageRoundTripWithEveryFieldIntact() {
-        val tags = TrackTags(listOf("AC/DC", "Artist"), "Album", "2004-06-15", "Comment\nline 2",
-            "Description", "12", "3/12", "Composer", "Copyright", "Publisher")
+        val tags = TrackTags(artists = listOf("AC/DC", "Artist"), album = "Album", releaseDate = "2004-06-15",
+            totalAlbumTracks = "12", trackNumber = "3/12", composer = "Composer")
         val bytes = ByteArrayOutputStream()
         ObjectOutputStream(bytes).use { it.writeObject(tags) }
         val restored = ObjectInputStream(ByteArrayInputStream(bytes.toByteArray())).use { it.readObject() }
         assertEquals(tags, restored)
+    }
+
+    @Test fun savedTagsFromBeforeRemovalStillLoadAndDisplaySupportedFields() {
+        val tags = ObjectInputStream(requireNotNull(javaClass.getResourceAsStream("/legacy-track-tags.ser")))
+            .use { it.readObject() as TrackTags }
+
+        assertEquals(listOf(
+            "Artist(s)" to "AC/DC, Artist",
+            "Album" to "Album",
+            "Year" to "2004",
+            "Total album tracks" to "Not read",
+            "Track number" to "3",
+            "Composer" to "Composer"
+        ), trackInfoContent(track(tags)).fields.drop(3))
     }
 }

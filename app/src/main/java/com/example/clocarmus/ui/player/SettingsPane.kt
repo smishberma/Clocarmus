@@ -1,11 +1,14 @@
 package com.example.clocarmus.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -199,14 +202,18 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                 else -> null
             }
         if (headingIcon != null) {
-            val title = if (shownPage == "Settings") "SETTINGS" else shownPage.replaceFirstChar(Char::uppercase)
+            val title = when {
+                shownPage != "Settings" -> shownPage.replaceFirstChar(Char::uppercase)
+                shortcut.open -> "SHORTCUTS"
+                else -> "SETTINGS"
+            }
             SettingsHeading(grid, title, headingIcon)
         }
         if (shownPage == "Settings") {
             if (shortcut.open) {
                 SettingsAction("Rescan now", s, grid.place(50f, 270f, 900f, 122f)
                     .onGloballyPositioned { shortcut.rescanBounds = it.boundsInRoot() },
-                    icon = R.drawable.settings_rescan_now_icon) {
+                    icon = R.drawable.settings_rescan_now_icon, backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) {
                     shortcut.open = false
                     rescan()
                 }
@@ -215,7 +222,8 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     settingsCategories.entries.forEachIndexed { index, (category, icon) ->
                         if (index > 0) gap(8f)
                         SettingsAction(category, s, icon = icon, height = if (index == 0) 132f else 119f,
-                            rounded = false) { page = category }
+                            rounded = false, backgroundColor = Color(0xff33334c),
+                            backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) { page = category }
                     }
                 }
             }
@@ -268,10 +276,12 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                 isDefault
             } else launcher?.enabled == true
             Column(grid.place(50f, 251f, 900f, 773f).verticalScroll(rememberScrollState())) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape((40f * s).dp)).background(Color(0xff333333))
-                    .padding(vertical = (22f * s).dp)) {
-                    toggle("Launcher mode", launcherEnabled, inset = 36f) { if (preview == null) launcher?.toggle(it) }
-                    description("Make Clocarmus behave as a launcher for persistent app boot.")
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape((40f * s).dp))) {
+                    CroppedGradientPanelBackground(Modifier.matchParentSize().alpha(SETTINGS_BUTTON_BACKGROUND_ALPHA))
+                    Column(Modifier.fillMaxWidth().padding(vertical = (22f * s).dp)) {
+                        toggle("Launcher mode", launcherEnabled, inset = 36f) { if (preview == null) launcher?.toggle(it) }
+                        description("Make Clocarmus behave as a launcher for persistent app boot.")
+                    }
                 }
                 gap(18f)
                 Row(Modifier.fillMaxWidth().height((100f * s).dp).padding(horizontal = (43f * s).dp),
@@ -331,13 +341,11 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
             }
             val customizeEnabled = shownPage != "Divider" || settings.dividerType != DividerType.NONE
             val appearance = shownPage.lowercase()
-            Image(painterResource(R.drawable.settings_customize_button), "Customize",
-                grid.place(250f, 596f, 500f, 95f).clip(RoundedCornerShape((32f * s).dp))
-                    .alpha(if (customizeEnabled) 1f else 0.4f)
-                    .clickable(enabled = customizeEnabled, role = Role.Button) { page = "Customize $appearance" })
-            Image(painterResource(R.drawable.settings_reset_all_button), "Reset all",
-                grid.place(250f, 751f, 500f, 95f).clip(RoundedCornerShape((32f * s).dp))
-                    .clickable(role = Role.Button) { prompt = "$appearance-reset" })
+            AppearanceActionButton(grid, "Customize", R.drawable.settings_customize_button, 596f,
+                enabled = customizeEnabled) { page = "Customize $appearance" }
+            AppearanceActionButton(grid, "Reset all", R.drawable.settings_reset_all_button, 751f) {
+                prompt = "$appearance-reset"
+            }
         } else if (shownPage in setOf("Customize background", "Customize clock", "Customize divider")) {
             val backgroundPresets = shownPage == "Customize background" && settings.backgroundType != BackgroundType.ALBUM_ART
             val digitalClock = shownPage == "Customize clock" && settings.clockType == ClockType.DIGITAL
@@ -469,6 +477,24 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
 }
 
 @Composable
+private fun AppearanceActionButton(
+    grid: PlayerGrid, label: String, @DrawableRes labelArtwork: Int, y: Float,
+    enabled: Boolean = true, onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background = if (pressed) R.drawable.drawer_menu_button_background_pressed
+        else R.drawable.drawer_menu_button_background
+    Box(grid.place(250f, y, 500f, 95f).clip(RoundedCornerShape((42f * grid.scale).dp))
+        .alpha(if (enabled) 1f else 0.4f)
+        .clickable(interactionSource = interaction, indication = null,
+            enabled = enabled, role = Role.Button, onClick = onClick)) {
+        Image(painterResource(background), null, Modifier.matchParentSize(), alpha = NESTED_SETTINGS_BUTTON_BACKGROUND_ALPHA)
+        Image(painterResource(labelArtwork), label, Modifier.matchParentSize())
+    }
+}
+
+@Composable
 private fun SettingsSectionHeading(text: String, scale: Float, cyan: Boolean, inset: Float) {
     PlayerLabel(text, Modifier.fillMaxWidth().height((50f * scale).dp).padding(start = (inset * scale).dp),
         36f * scale, Alignment.CenterStart, bold = true, color = if (cyan) Color.Cyan else Color.White)
@@ -524,7 +550,8 @@ internal fun SettingsFolderList(
         }
         item {
             SettingsAction("Reset all (remove all libraries)", scale,
-                icon = R.drawable.settings_reset_library_icon, enabled = canEdit, onClick = onReset)
+                icon = R.drawable.settings_reset_library_icon, enabled = canEdit,
+                edgeHighlights = false, onClick = onReset)
         }
     }
 }

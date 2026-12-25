@@ -21,9 +21,17 @@ internal data class ShuffleCollection(
         artist.orEmpty(), album?.key.orEmpty(), genre.orEmpty(), artistScope.name, directory.orEmpty(),
         query.lowercase(Locale.ROOT)).let { if (kind == "year") it + year.orEmpty() else it }.joinToString("") { "${it.length}:$it" }
 
+    fun sharesMembershipInputs(previous: LibrarySnapshot, next: LibrarySnapshot): Boolean {
+        if (previous.ready != next.ready) return false
+        if (kind == "folder") return previous.folders === next.folders
+        if (!previous.sharesTrackInputsWith(next)) return false
+        return kind != "playlist" || previous.playlists === next.playlists ||
+            previous.playlists.trackOrderInput(token) == next.playlists.trackOrderInput(token)
+    }
+
     fun resolve(snapshot: LibrarySnapshot, retained: List<String>, eligibleOnly: Boolean = true): List<String> {
         val tracks = snapshot.tracks
-        val indexed = tracks.associateBy { it.id }
+        val indexed = snapshot.tracksById
         val members = when (kind) {
             "manual", "snapshot" -> retained.mapNotNull(indexed::get)
             "playlist" -> {

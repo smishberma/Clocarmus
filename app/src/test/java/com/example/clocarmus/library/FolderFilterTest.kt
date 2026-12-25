@@ -59,7 +59,32 @@ class FolderFilterTest {
         val last = unavailable.track.copy(id = "a", available = false)
 
         assertEquals(listOf(first, middle, last), snapshot.tracks)
-        assertEquals(listOf(first, last), snapshot.copy(filteredOutIds = setOf("b")).tracks)
+        val filtered = snapshot.withTracks(snapshot.records, setOf("b"))
+        assertEquals(listOf(first, last), filtered.tracks)
+        assertSame(snapshot.byId, filtered.byId)
+        assertFalse(snapshot.sharesTrackInputsWith(filtered))
+        assertNull(filtered.tracksById["b"])
+        assertSame(excluded, filtered.byId["b"])
+        assertSame(filtered, filtered.withTracks(filtered.records, setOf("b")))
+    }
+
+    @Test fun progressAndPlaylistUpdatesShareIndexesUntilRecordsChange() {
+        val record = libraryRecord("a", Availability.AVAILABLE)
+        val snapshot = LibrarySnapshot(records = listOf(record))
+        val progress = snapshot.copy(summary = ScanSummary(running = true, elapsedMillis = 250))
+        val edited = progress.copy(playlists = progress.playlists.create("Trip"), version = 1)
+        for (copy in listOf(progress, edited)) {
+            assertSame(snapshot.byId, copy.byId)
+            assertSame(snapshot.tracks, copy.tracks)
+            assertSame(snapshot.tracksById, copy.tracksById)
+            assertTrue(snapshot.sharesTrackInputsWith(copy))
+        }
+        val offline = record.copy(availability = Availability.DISCONNECTED)
+        val refreshed = edited.withTracks(listOf(offline), emptySet())
+        assertFalse(edited.sharesTrackInputsWith(refreshed))
+        assertSame(offline, refreshed.byId["a"])
+        assertFalse(refreshed.tracksById.getValue("a").available)
+        assertTrue(edited.tracksById.getValue("a").available)
     }
 
     @Test fun pruningPreservesSurvivingOccurrencesAndSelectsOnlyForward() {

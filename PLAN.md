@@ -16,6 +16,39 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Shuffle All in All Tracks
+
+Agreed 2026-12-22 · Implemented.
+
+- Place **Shuffle all** above the first track in the All Tracks list. The button scrolls with the tracks. Follow the [mockup](design/screens/track-screen/track-screen-shuffle-all-button.png) and use the [supplied button artwork](design/assets/track-menu/shuffle-all-button.svg).
+- While pressed, use the same orange fill as **Close**. Restore the resting artwork on release or cancellation.
+- Use the full All Tracks collection within the active library filters. When a search is applied, limit playback to matching results. Hide the button whenever the current scope contains no playable tracks, including zero matches.
+- Every tap replaces the queue with a fresh Genuine Shuffle session for that scope, even when shuffle is already enabled. Enable shuffle, start playback immediately from a randomly chosen playable track and return directly to the main player without waiting for the browsing timeout.
+
+Compared the button with the supplied mockup on `headunit_a6` (API 23).
+Verified the orange pressed fill, drag cancellation, and release on the same emulator.
+Regression coverage includes scrolling, applied search, zero matches, folder
+filters, repeated taps, and canceling pending preparation with Pause.
+All Tracks computes Shuffle All eligibility with the background browser results.
+The button uses results from the current query and track list, while the browser
+can retain the previous rows until updated results arrive.
+
+### Add to Playlists and Track Info Panel Redesign
+
+Agreed 2026-12-18 · Implemented. Follow the [redesign mockup](design/screens/track-collections/re-design/track-collections-redesign.png) and use the [supplied SVG assets](design/assets/track-collections/redesign01/).
+
+- Apply `panel.svg` to Add to Playlists from both the main player and Track Options, and to the Track Options and Track info panels wherever they open. Fit the artwork to each panel’s existing bounds. Preserve its contents, scrolling, actions and navigation.
+- Use `button-unpressed.svg` and `button-pressed.svg` for **Create playlist** above Add to Playlists and every existing pill-shaped **Close** button across the app. Restore the resting artwork on release or cancellation. Keep plain-text dialog actions and other pill labels such as **Copy address** in their existing styles.
+- Fit the shared `panel.svg` artwork to the app drawer search panel as the keyboard opens and closes. Use a white search field with black text, placeholder, and caret. Align the input and placeholder to the left and center them vertically. Above the search field, **Clear** and **Close** share artwork proportioned to their 380 × 79 bounds and turn orange while pressed.
+- For the main-player button to the right of the volume slider, use `playlist-button-toggle-on.svg` while the panel is open and `playlist-button-toggle-off.svg` when it is closed for a track without playlist membership. Use a 131.25-unit touch target for both and render their artwork at 94.08% of the shared button artwork size. When closed for a track saved to Favorites or a custom playlist, show the existing membership indicator at 109.2 grid units.
+- Use `track-options-button.svg` for the six actions inside Track Options. Preserve the white pressed fill, dark pressed label, and muted disabled labels.
+- Limit the visual changes to these panel backgrounds and buttons. Reuse the existing shared controls and surrounding UI shown in the mockup.
+
+Compared with the redesign on `headunit_a6` (API 23). Checks covered both
+panel entry points, scrolling, playlist creation, all three playlist button
+states, press cancellation, and Close navigation. Captures are in
+`build/visual-comparison/track-panel-redesign/`.
+
 ### Cancel Search on Filtered Browser Screens
 
 Agreed 2026-12-13 · Implemented.
@@ -52,7 +85,7 @@ validation remains pending.
 Agreed 2026-12-10 · Implemented. This redesign supersedes earlier Settings navigation and layout descriptions. Use the [Settings mockups](design/screens/settings-screen/re-design/) and [Settings SVG assets](design/assets/settings-screen/).
 
 - Replace the scrolling Settings home with six category rows in this order: **Library**, **Playback**, **Screen**, **Theme**, **Advanced**, **About**. Match each category or destination icon between its entry button and its screen heading. Category rows turn white with dark text and icon while pressed. Within a category, use a trailing chevron for rows that navigate to another screen. Reuse the shared Back button, audio slider, transport controls and pane transitions. Back returns through the category hierarchy, and holding Back retains the shortcut to the player.
-- On Settings home, place the shortcut button to the right of the slider. Tapping it shows its active artwork and replaces the categories with **Rescan now**. Tapping it again, pressing Back or tapping outside dismisses the shortcut and restores the categories. **Rescan now** starts the same full-library scan as the Library action and opens the existing scan-status dialog. Closing the dialog after a shortcut scan returns to the categories.
+- On Settings home, place the shortcut button to the right of the slider. Tapping it shows its active artwork, changes the heading from **SETTINGS** to **SHORTCUTS** and replaces the categories with **Rescan now**. Tapping it again, pressing Back or tapping outside dismisses the shortcut and restores the **SETTINGS** heading and categories. **Rescan now** starts the same full-library scan as the Library action and opens the existing scan-status dialog. Closing the dialog after a shortcut scan returns to the categories.
 - **Library** contains **Rescan now** and **Manage**. Manage opens a screen with **View scan status** and **Manage folders**. View scan status displays the current scan status. Manage folders places **Add folder** and **Exclusions** above the **Added folders** list. Each folder has its own outlined card showing its name, location and three actions. **Remove** uses the existing removal confirmation, **Rescan** rescans that source, and **Permissions** opens the existing grant-access-again flow. Keep **Reset all (remove all libraries)** below the cards with its existing confirmation.
 - Manage folders retains its scroll position when returning from another Settings page. Overflowing folder names and locations can marquee while their card intersects the viewport, including partial visibility.
 - **Playback** contains the existing autoplay toggle. **Screen** contains **Show status bar**, **Hide 'Year' from main-player screen**, and **Disable buttons fade out in main player**, followed by a divider and **Change to right-hand drive (RHD)**. **Theme** links to the existing **Background**, **Clock**, and **Divider** screens. Preserve saved preferences, their defaults and the existing customization flows.
@@ -76,7 +109,7 @@ Compared the empty dock with the reference on `headunit_a6` (API 23). Checks on 
 
 Agreed 2026-12-09 · Implemented. This design supersedes the earlier drawer layout, Search icon placement, six-pin limit and related acceptance checks. Follow the [drawer reference](design/screens/app-drawer/re-design/app-drawer-redesign.png) and [active menu reference](design/screens/app-drawer/re-design/app-drawer-redesign-menu-active.png). Use the [supplied SVG assets](design/assets/app-drawer/app-drawer-redesign/).
 
-- Place the Search bar at the top. Tapping anywhere on it opens the existing app search dialog. Place the drawer menu button immediately to its right and show its active artwork while the menu is open.
+- Place the Search bar at the top and use `search-bar-redesign01.svg` behind its magnifier and label. Tapping anywhere on it opens the existing app search dialog. Place the drawer menu button immediately to its right and show its active artwork while the menu is open.
 - Opening the menu replaces the alphabetical app grid and its page indicator with two actions. **System settings** opens Android Settings using the existing external-launch behavior. **Refresh apps** runs the existing refresh and returns to the grid. Retain the current drawer page where possible, clamping it if the refreshed list has fewer pages.
 - Tapping the active menu button, pressing Back or tapping anywhere outside the menu dismisses it and restores the same drawer page. An outside tap on an interactive control also performs its usual action. In particular, Search opens its dialog in one tap and dismissing the dialog returns to the grid. The dock stays visible and accepts taps, long-presses and horizontal swipes while the menu is open.
 - Show smaller app icons with names in four columns and three rows, up to twelve apps per page. Preserve alphabetical ordering, vertical drawer paging, the existing drawer page indicator behavior and app long-press actions.
@@ -127,13 +160,13 @@ Agreed 2026-12-07 · Implemented. This reference supersedes earlier player layou
 
 - Use the six-dot Menu glyph on the main player and center it at (139, 106) on the reference grid, aligned with the controls below it. Scale the glyph proportionally to 54.72% of the Back button's visible height and use the shared orange pressed color. Use the same volume slider bounds on the player, menu, and other playback panes, starting at (283, 61) with a size of 434 × 83. Center the main player's Manage playlists button vertically on the volume slider. These header positions take precedence over the redesign image.
 - Preserve the proportional landscape split and existing right-hand-drive pane swap. In the player pane, arrange Track info, Rewind 10 seconds and Repeat down the left side of the artwork at x=139 on the reference grid. Arrange Manage playlists, Queues, Notifications and Shuffle down the right at x=861 so the columns are equally spaced from the artwork. Remove the on-screen Forward 10 seconds button and its touch target.
-- Size the Manage playlists button at 109.2 grid units when closed and 131.25 when open.
+- Use the [Add to Playlists redesign sizes](#add-to-playlists-and-track-info-panel-redesign) for the Manage playlists button.
 - Center Track info at y=233, Queues at y=223, and both Repeat and Shuffle at y=554 on the reference grid.
 - Size the Rewind 10 seconds button at 85.5 grid units.
-- Center Play/Pause in a white circle with a black play or pause symbol. Pressing it changes the whole circle to the shared pressed color. Give it a touch target slightly larger than the visible circle. Bring Previous and Next inward to the reference positions. Use this shared transport layout wherever playback controls appear, including browsers, settings and overlays.
+- Use `play-button01.svg` and `pause-button01.svg` for the centered Play and Pause buttons. Both show a white circle with a transparent symbol that reveals the player background. While held, the circle changes to the shared orange and the cutout continues to show the background. Give them a touch target slightly larger than the visible circle. Bring Previous and Next inward to the reference positions. Use this shared transport layout wherever playback controls appear, including browsers, settings and overlays.
 - Match the white circles for Repeat one and Repeat all to the size of the active Shuffle circle.
 - Below Queues, show the crossed-out bell at 40% opacity while idle. It ignores taps and exposes no click action. When Folder Filter is enabled, replace the bell with the Filter on icon at full opacity and 127.05% of the idle icon's size. Tapping it opens the existing Folder Filter screen. Both states dim with the other controls on inactivity. Disabling Filter restores the idle bell. Remove the old Filter icon and touch target beside Play/Pause on every screen. The notification position on the main player is the sole location for this indicator.
-- Give volume and seek a pill-shaped track at 30% white opacity and a solid white active fill with rounded ends. Retain the volume speaker glyph. Move seek slightly upward with the time labels above it and remove its separate visible thumb. Apply the styling everywhere these sliders appear. Preserve drag target sizes, drag-only gestures, live volume changes and seek preview with commit on release.
+- Use the supplied `audio-bar-background.svg` and `seeker-background-redesign.svg` at 90% opacity for the pill tracks. Keep the solid white active fills with rounded ends and retain the volume speaker glyph. Move seek slightly upward with the time labels above it and remove its separate visible thumb. Apply the styling everywhere these sliders appear. Preserve drag target sizes, drag-only gestures, live volume changes and seek preview with commit on release.
 - Build and compare the main player with the redesign on `headunit_a6`. Check both Play/Pause states and whole-circle press feedback, idle and active notification taps before and after dimming, and slider dragging near both ends. Check a browser and Settings for consistent shared controls and removal of the former Filter shortcut.
 
 Validation on `headunit_a6` (API 23, 1280×720) covered both Play/Pause states and press feedback, slider endpoint drags, both notification states before and after dimming, and the shared controls in All Tracks, Settings, and Track Info. The debug build, compatibility verification, lint, 257 JVM tests, and three Filter navigation tests passed. The opt-in shuffle scalability benchmark was skipped. Captures are in `build/visual-comparison/shared-playback-redesign/`. Physical head-unit validation remains pending.
@@ -635,18 +668,18 @@ Reference: `design/032-track-info-tags.png`. Open this read-only panel from Trac
 - Replace the foreground Track Options content with the Track info panel in the left half, keeping underlying track rows hidden and noninteractive. Preserve the 50/50 split, clock, volume, and bottom transport controls. Hide the search icon while this panel is shown.
 - Prepend File type and File path to the tag rows. File path shows the absolute filesystem path resolved from the opened file descriptor on IO, falling back to the SAF URI for unavailable files or providers without a filesystem path. Never interpret opaque document IDs as paths. Wrap long paths in the scrolling list, using a value font size reduced by two successive 10% steps (38.88 reference sp versus 48 for other values); keep the label size unchanged.
 - Show File size immediately below File path using the cached library size, always in decimal megabytes (1 MB = 1,000,000 bytes) with two decimal places. Retain cached sizes while disconnected; unknown sizes use the existing Empty state.
-- Keep Close above the panel and the Track info heading fixed. Display all ten tag fields in one vertically scrolling list in this order: Artist(s), Album, Year, Comment, Description, Total album tracks, Track number, Composer, Copyright, Publisher. Use the mockup's label Year for the release year.
+- Keep Close above the panel and the Track info heading fixed. Display six tag fields in one vertically scrolling list in this order: Artist(s), Album, Year, Total album tracks, Track number, Composer. Use the mockup's label Year for the release year.
 - Show labels and values with the mockup's hierarchy, including subdued “Empty” values. A missing, nonexistent, or blank tag displays “Empty”; never omit its row.
-- Wrap long values over multiple lines, including comments, descriptions, and artists, so the full value can be read through vertical scrolling rather than truncation or a single-line marquee.
-- Display file metadata only. Do not substitute library fallback names or infer album totals from the library. A compound track tag such as `3/12` supplies Track number 3 and Total album tracks 12; without a tagged total, show “Empty”.
+- Wrap long values such as artist names so they can be read in full by scrolling vertically.
+- Display file metadata only. Do not substitute library fallback names or infer album totals from the library. A compound track tag such as `3/12` supplies Track number 3 and Total album tracks 12. Both readers show “Not read” for the album total when they cannot obtain it from a compound track tag.
 - Join separately stored artist values with commas, preserving their order and spelling. Do not split artist names on `/` or `&`.
-- Show only the year from a full release date, for example `2004-06-15` becomes `2004`. Keep Comment and Description as separate fields.
+- Show only the year from a full release date, for example `2004-06-15` becomes `2004`.
 - Keep the captured target fixed even when playback advances or transport controls change the playing track. Opening, reading, and closing this panel do not select a track, start playback, or alter the queue. Tag editing is out of scope.
 - Close, a normal top-left Back tap, and Android Back return to the entry destination: Track Options for the existing nested flow, or the main player for the planned direct entry. Long-pressing the top-left Back returns directly to the main player under the existing shortcut rules. Blank-space taps do not dismiss the panel.
 - Keep automatic browsing return cancelled throughout this nested flow; closing the panel does not re-arm it. Preserve the originating browser's existing restoration behavior.
 - If the file is unavailable, show cached tags when available with “File unavailable — showing saved tags”. If no metadata was cached, show an unavailable message instead of presenting every field as “Empty”; unavailable metadata is not evidence of absent tags.
 
-Implementation: the existing Track Options target ID owns the panel; Close/Back only removes its child state. The source input shield and cancelled browsing timer remain active. Raw `TrackTags` snapshots are separate from browser fallback labels and serializable for future metadata storage. Demo All Tracks: Amber matches the reference tags, Anchor has empty tags, and the long-title track exercises multiple artists, a compound track number, and wrapped multiline Comment/Description. Real file scanning, source disconnection events, and persistent library metadata storage remain pending with library integration.
+The existing Track Options target ID owns the panel. Close and Back dismiss the child panel. The source input shield and cancelled browsing timer remain active. Serialized `TrackTags` snapshots keep file tags separate from browser fallback labels and retain compatibility with existing library records. In the demo, Amber shows populated tags, Anchor shows empty tags, and the long-title track exercises wrapping, multiple artists and a compound track number.
 
 Validation: `assembleDebug`, all 94 unit tests, and `lintDebug` pass (0 lint errors). API 23 (`headunit_a6`) checks cover reference layout, wrapped long values, scrolling to the final fields, fixed target after Next, blank taps, Close/app Back/system Back, long-press Back to home, and cancellation of an armed return timer without rearming on close. Screenshots, comparison, and interaction scripts are under `build/visual-comparison/track-info/`. Cache/unavailable states and raw snapshot serialization are unit-tested; real source detachment and physical-head-unit testing remain pending.
 
@@ -725,9 +758,10 @@ process-kill/power-loss acceptance remain pending.
 - Change to right-hand drive (RHD) defaults off. Swap clock and content panes by placement, retaining control orientation/actions, screen state, and scrolling. Background/divider selections remain independent.
 - Keep 12-hour time as the default, with the existing 24-hour switch and Default, Vertical, LCD, and Dot matrix clock styles. Date is fixed at DD-MM-YYYY for this release; other date formats are deferred.
 - Appearance > Clock uses the shared type dropdown, Customize, and Reset all. Customize opens the face choices for the selected category. Digital (Default) offers the existing faces and the 24-hour switch. Analog uses Classic by default. Switching categories retains the selected style and 12/24-hour preference. Reset all restores the clock defaults.
-- Analog faces share the layout in [analog-clock-screen01.png](design/screens/analog-clock-screen/analog-clock-screen01.png), with a smaller weekday and date centered below the dial. Classic uses the supplied dial, center, and hands. Its second hand ticks on local second boundaries while the pane is visible and the activity is resumed. The hour and minute hands update at minute boundaries. Returning to the clock samples the device time immediately.
+- Analog faces share the layout in [analog-clock-screen01.png](design/screens/analog-clock-screen/analog-clock-screen01.png), with a smaller weekday and date centered below the dial. The dial, weekday, and date are shifted up by 15 reference-grid pixels for all three styles. Classic uses the supplied dial, center, and hands. Its second hand ticks on local second boundaries while the pane is visible and the activity is resumed. The hour and minute hands update at minute boundaries. Returning to the clock samples the device time immediately.
 - Clear minimal uses the [supplied numbered dial](design/assets/analog-clocks/analog-clock-clear/analog-clock-clear.svg), white hour and minute hands, and a red second hand. It shares Classic's timing and weekday and date layout.
 - Detailed uses the [supplied shaded dial](design/assets/analog-clocks/analog-clock-detailed/analog-clock-detailed.svg), black hour and minute hands, and a red second hand. It shares the same timing and weekday and date layout.
+- Clear minimal and Detailed draw the red second hand above the hour and minute hands and the center dot.
 - Solid backgrounds: Default (black), Indigo, Coffee, Grey. Gradients: Default, Modern, Law, Potion, Lava. The Divider redesign offers None (Default), Static, and Animated, as specified below. New-install initial selections are solid Default, Default clock, and no divider; preserve existing divider appearance on upgrade.
 - The Background settings redesign below replaces Normal/Gradients tabs with a background-type dropdown and separate customization screens. Selecting a type applies its remembered preset immediately; selecting a preset also applies immediately.
 - Keep the display awake while Clocarmus is visible, including paused playback and Settings, and release that request in the background. This must not prevent actual head-unit sleep; display-off alone is not a sleep signal.
@@ -1702,8 +1736,8 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 ### Track info acceptance
 
 - Match reference 032: fixed left/right split, fixed Close and heading, scrolling tag values, visible clock/volume/transport, hidden search icon, and no interaction with hidden track rows.
-- Verify all ten fields appear in the specified order. Missing and blank tags show “Empty” without library fallbacks; a tagged `3/12` supplies both numbers, while a missing album total is never inferred from library size.
-- Verify separate artists retain order/spelling when comma-joined, names containing `/` or `&` remain intact, full release dates display their year, and Comment/Description remain separate.
+- Verify the six tag fields appear in the specified order. Missing and blank values show “Empty”, and a tagged `3/12` supplies both numbers. An album total skipped by the reader shows “Not read”.
+- Verify separate artists retain order and spelling when comma-joined, names containing `/` or `&` remain intact, and full release dates display their year.
 - Verify long multiline values remain fully readable through wrapping and scrolling.
 - Open info for a track other than the playing track and advance playback: the inspected track remains fixed, with no unintended playback or queue changes.
 - Verify Close/normal Back/system Back return to Track Options, long-press Back returns home, blank taps do nothing, and no automatic return interrupts reading or is re-armed on close.

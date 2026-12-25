@@ -33,6 +33,10 @@ When an applied query is nonblank, the shared browser shows Cancel search below
 the title, even if the result set is empty or includes every item. Draft edits
 affect the list only when submitted. The pill and the dialog's Show all action
 both clear the current destination's query and restore its full collection.
+All Tracks places Shuffle all inside the scrolling list, above the first result
+and below Cancel search when a query is applied. The button appears when the
+current results contain a playable track. Activating it returns directly to the
+player and starts a fresh Genuine Shuffle pass in that scope.
 
 Clocarmus uses a left-to-right layout in every system locale. The seek bar starts
 under the elapsed-time label on the left and advances to the right. Arabic text

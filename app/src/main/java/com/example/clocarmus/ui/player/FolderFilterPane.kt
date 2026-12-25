@@ -3,6 +3,8 @@ package com.example.clocarmus.ui.player
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -73,13 +75,21 @@ internal fun FolderFilterPane(
         Spacer(Modifier.width((16f * scale).dp))
         PlayerLabel("FILTER", Modifier.fillMaxHeight(), 40f * scale, bold = true)
     }
-    Row(grid.place(55f, 251f, 816f, 130f).clip(RoundedCornerShape(percent = 50))
-        .background(Color(0xff333333))
-        .toggleable(filter.enabled, enabled = hasSource && !saving, role = Role.Switch) { onChange(filter.copy(enabled = it)) }
-        .padding(horizontal = (45f * scale).dp).alpha(opacity), verticalAlignment = Alignment.CenterVertically) {
-        PlayerLabel("Enable", Modifier.weight(1f).fillMaxHeight(), 38f * scale, Alignment.CenterStart)
-        Image(painterResource(if (filter.enabled) R.drawable.settings_toggle_on else R.drawable.settings_toggle_off),
-            null, Modifier.size((78f * scale).dp, (50f * scale).dp))
+    val enableInteraction = remember { MutableInteractionSource() }
+    val enablePressed by enableInteraction.collectIsPressedAsState()
+    Box(grid.place(55f, 251f, 816f, 130f).clip(RoundedCornerShape(percent = 50))
+        .background(if (enablePressed) Color.White else Color.Transparent)
+        .toggleable(filter.enabled, interactionSource = enableInteraction, indication = null,
+            enabled = hasSource && !saving, role = Role.Switch) { onChange(filter.copy(enabled = it)) }) {
+        if (!enablePressed) CroppedGradientPanelBackground(Modifier.matchParentSize())
+        Row(Modifier.fillMaxSize().padding(horizontal = (45f * scale).dp).alpha(if (enablePressed) 1f else opacity),
+            verticalAlignment = Alignment.CenterVertically) {
+            PlayerLabel("Enable", Modifier.weight(1f).fillMaxHeight(), 38f * scale, Alignment.CenterStart,
+                color = if (enablePressed) Color.Black else Color.White)
+            Image(painterResource(if (filter.enabled) R.drawable.settings_toggle_on else R.drawable.settings_toggle_off),
+                null, Modifier.size((78f * scale).dp, (50f * scale).dp),
+                colorFilter = if (enablePressed) ColorFilter.tint(Color.Black) else null)
+        }
     }
 
     if (rows.isEmpty()) {

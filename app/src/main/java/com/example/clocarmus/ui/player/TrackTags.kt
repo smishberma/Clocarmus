@@ -10,13 +10,9 @@ internal data class TrackTags(
     val artists: List<String> = emptyList(),
     val album: String? = null,
     val releaseDate: String? = null,
-    val comment: String? = null,
-    val description: String? = null,
     val totalAlbumTracks: String? = null,
     val trackNumber: String? = null,
     val composer: String? = null,
-    val copyright: String? = null,
-    val publisher: String? = null,
     val unreadFields: Set<String> = emptySet()
 ) : Serializable {
     fun fields(): List<Pair<String, String?>> {
@@ -25,12 +21,15 @@ internal data class TrackTags(
         val year = date?.let { Regex("^\\s*(\\d{4})(?:$|[-/.T\\s])").find(it)?.groupValues?.get(1) ?: it }
         return listOf(
             "Artist(s)" to artists.filterNot { it.isBlank() }.joinToString(", "),
-            "Album" to album, "Year" to year, "Comment" to comment,
-            "Description" to description,
+            "Album" to album, "Year" to year,
             "Total album tracks" to (totalAlbumTracks?.takeIf { it.isNotBlank() } ?: compound.getOrNull(1)),
-            "Track number" to compound.firstOrNull(), "Composer" to composer,
-            "Copyright" to copyright, "Publisher" to publisher
+            "Track number" to compound.firstOrNull(), "Composer" to composer
         ).map { (label, value) -> label to value?.takeIf { it.isNotBlank() } }
+    }
+
+    private companion object {
+        // Match existing library snapshots so deserialization skips the retired fields.
+        private const val serialVersionUID = 802702843353538091L
     }
 }
 
