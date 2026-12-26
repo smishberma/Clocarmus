@@ -909,7 +909,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 }, onClose = closeCollections)
                         }
                     }
-                    AssetButton("Previous track", R.drawable.player_skip_back, grid, 157f, 1136f, 74f, pressedAsset = R.drawable.player_skip_back_pressed) { browsingReturn.interaction(); stepTrack(-1) }
+                    AssetButton("Previous track", R.drawable.player_skip_back_new, grid, 157f, 1136f, 74f,
+                        pressedTint = PlaybackControlPressedColor) {
+                        browsingReturn.interaction()
+                        stepTrack(-1)
+                    }
                     PlayPauseButton(grid, playing) {
                         browsingReturn.interaction()
                         if (!fixture) {
@@ -924,7 +928,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             if (playing) tracksById[queue.current?.trackId]?.let(recordDemoStart)
                         }
                     }
-                    AssetButton("Next track", R.drawable.player_skip_next, grid, 842f, 1136f, 74f, pressedAsset = R.drawable.player_skip_next_pressed) { browsingReturn.interaction(); stepTrack(1) }
+                    AssetButton("Next track", R.drawable.player_skip_next_new, grid, 842f, 1136f, 74f,
+                        pressedTint = PlaybackControlPressedColor) {
+                        browsingReturn.interaction()
+                        stepTrack(1)
+                    }
                 }
                 BoxWithConstraints(Modifier.fillMaxHeight()) {
                     PlayerPaneCrossfade(drawerOpen) { open ->
@@ -1064,16 +1072,19 @@ private fun MenuButton(grid: PlayerGrid, opacity: Float, onClick: () -> Unit) {
 @Composable
 internal fun AssetButton(label: String, @DrawableRes asset: Int, grid: PlayerGrid, cx: Float, cy: Float,
                         size: Float, state: String? = null, opacity: Float = 1f, @DrawableRes pressedAsset: Int? = null,
-                        enabled: Boolean = true, artworkScale: Float = 1f, onClick: () -> Unit) {
+                        enabled: Boolean = true, artworkScale: Float = 1f, pressedTint: Color? = null,
+                        onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(grid.touchTarget(cx, cy, size).alpha(opacity * if (enabled) 1f else 0.4f).semantics {
         contentDescription = label
         if (state != null) stateDescription = state
-    }.clickable(interactionSource = interaction, indication = if (pressedAsset != null) null else androidx.compose.foundation.LocalIndication.current,
+    }.clickable(interactionSource = interaction,
+        indication = if (pressedAsset != null || pressedTint != null) null else androidx.compose.foundation.LocalIndication.current,
         role = Role.Button, enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         Image(painterResource(if (pressed && pressedAsset != null) pressedAsset else asset), null,
-            Modifier.size((size * grid.scale * 0.8f * artworkScale).dp), contentScale = ContentScale.Fit)
+            Modifier.size((size * grid.scale * 0.8f * artworkScale).dp), contentScale = ContentScale.Fit,
+            colorFilter = if (pressed) pressedTint?.let { ColorFilter.tint(it) } else null)
     }
 }
 
