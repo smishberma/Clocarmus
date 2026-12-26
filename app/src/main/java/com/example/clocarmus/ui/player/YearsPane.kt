@@ -45,7 +45,7 @@ internal fun YearsPane(
         subtitle = if (tracksPage) destination.year else null,
         icon = if (tracksPage) R.drawable.menu_all_tracks else R.drawable.menu_years_icon,
         searchName = if (tracksPage) "tracks" else "years",
-        trackRows = tracksPage, showPlayback = tracksPage, proportionalScrollbar = tracksPage,
+        trackRows = tracksPage, showPlayback = tracksPage,
         showAlphabetIndicator = false,
         emptyMessage = if (tracksPage) "No tracks found" else "No years found")
 }

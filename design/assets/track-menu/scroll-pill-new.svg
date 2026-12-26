@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="1.856928mm"
+   height="25.368219mm"
+   viewBox="0 0 1.856928 25.368219"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="track-info-screen.svg"
+   inkscape:version="1.4.4 (1:1.4.4+202605061435+dcaf3e7d9e)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#cccccc"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="1"
+     inkscape:pagecheckerboard="true"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:zoom="4.3745434"
+     inkscape:cx="1409.4042"
+     inkscape:cy="3316.4604"
+     inkscape:current-layer="layer1">
+    <inkscape:page
+       x="0"
+       y="0"
+       width="1.856928"
+       height="25.368219"
+       id="page2"
+       margin="0"
+       bleed="0" />
+  </sodipodi:namedview>
+  <defs
+     id="defs1" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(-357.65024,-861.77429)">
+    <rect
+       style="fill:#ffffff;stroke:none;stroke-width:0.419978;stroke-linecap:square;stroke-dasharray:none"
+       id="rect81"
+       width="1.8569071"
+       height="25.368183"
+       x="357.65027"
+       y="861.77429"
+       inkscape:export-filename="../../assets/track-menu/scroll-pill-new.svg"
+       inkscape:export-xdpi="233.67665"
+       inkscape:export-ydpi="233.67665"
+       ry="0.92845356"
+       rx="0.92845356" />
+  </g>
+</svg>

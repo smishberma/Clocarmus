@@ -117,7 +117,7 @@ internal fun PlaylistsPane(
                     }).padding(start = (31f * grid.scale).dp), 58f * grid.scale, alignment = Alignment.CenterStart, marquee = true)
             }
         }
-        if (scroll.maxValue > 0) TrackScrollbar(grid, scroll, (builtInPlaylists.values + library.sortedCustom.map { it.name }).toList(), "playlists", proportional = true, top = 319f)
+        TrackScrollbar(grid, scroll, (builtInPlaylists.values + library.sortedCustom.map { it.name }).toList(), "playlists", top = 319f)
     } else {
         BrowserPane(grid, trackRows, selectedTrackId, playing,
             trackScroll, "", {}, {}, {}, { if (editing) finishEditing() else onBack() }, { onSelect(it, shownTracks.toList(), ShuffleCollection(kind = "playlist", token = playlistId!!)) },

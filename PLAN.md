@@ -16,6 +16,20 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### App-Wide Scrollbar Redesign with Proportional Pills
+
+Agreed 2026-12-26 · Implemented.
+
+- Apply the redesign to every existing scrollbar, including library browsers, Queue, Settings, Track info and Add to Playlists. Make the track invisible and show only a slim white pill with fully rounded ends. Follow the [mockup](design/screens/scroll-bar-design/scroll-bar-design.png) and use the [new pill artwork](design/assets/track-menu/scroll-pill-new.svg).
+- Size each pill’s length in proportion to the visible fraction of the content, with a minimum length for easy dragging. Preserve the rounded ends at every length. Keep the pill visible while idle whenever content overflows. Hide it when all content fits.
+- Preserve each scrollbar’s existing interactions. Keep the full touch area, drag grab offset, tap-to-jump behavior and alphabetical indicator wherever supported. Verify that the pill reaches both ends of the track on short and long lists.
+
+Compared Add to Playlists with the supplied mockup and checked the shared pill
+in All Tracks, Queue, Settings and Track Info on `headunit_a6` (API 23).
+The six-row drag and 10,000-row jump tests reached both ends of their lists.
+The menu paging test failed at the same Years swipe on the original build.
+Captures and test logs are in `build/visual-comparison/scrollbar-redesign/`.
+
 ### Mute Icon in the Shared Volume Bar
 
 Agreed 2026-12-26 · Implemented.

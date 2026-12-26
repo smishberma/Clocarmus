@@ -28,8 +28,11 @@ identities. Each destination saves its first visible item and pixel offset; open
 track panels or returning through Menu retains that position. A changed search
 resets its results to the top. The supplied scrollbar uses rounded row heights and
 gaps, including the shorter folder rows, so dragging can jump across a large list
-without composing intermediate rows. List scrollbars appear only when the content
-exceeds the viewport. All Tracks sorts and filters on Default when
+without composing intermediate rows. Scrollbars show a white pill only when
+content overflows, including while idle. The pill covers the visible fraction of
+the content, with an 88-unit minimum and room to travel to either end. Track Info
+and Add to Playlists share the same pill and scroll with swipes on their content.
+All Tracks sorts and filters on Default when
 the library or query changes, retaining the query with its displayed results for
 playback scope. Transport and navigation recompositions reuse those results.
 When an applied query is nonblank, the shared browser shows Cancel search below

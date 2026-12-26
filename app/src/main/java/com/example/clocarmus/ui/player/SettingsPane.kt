@@ -403,8 +403,8 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     }
                 }
             }
-            if (backgroundPresets && presetScroll.maxValue > 0) {
-                TrackScrollbar(grid, presetScroll, emptyList(), "Background presets", proportional = true,
+            if (backgroundPresets) {
+                TrackScrollbar(grid, presetScroll, emptyList(), "Background presets",
                     top = 342f, showAlphabetIndicator = false)
             }
         } else if (shownPage == "Manage folders") {

@@ -100,15 +100,15 @@ For future button assets in Inkscape, resize the page to the drawing or selected
 
 ## Track menu assets
 
-The supplied `assets/track-menu/search.svg`, `scroll-pill.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill.xml`, and `track_play_indicator.xml`. Search retains its square canvas; the pill retains its original 2.9479708:9.6478851 proportions. Both use `ContentScale.Fit` and the same uniform scale as the rest of the screen. The rail, selected-row background, and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors. The importer outlines the lettering in `shuffle-all-button.svg` and exports the entire control as `track_shuffle_all_button.xml`. It also generates the orange `track_shuffle_all_button_pressed.xml` using the same fill as the pressed Close button.
+The supplied `assets/track-menu/search.svg`, `scroll-pill-new.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill_new.xml`, and `track_play_indicator.xml`. Search retains its square canvas. The shared scrollbar scales the new artwork uniformly for the rounded ends and varies the length of its white center. The selected-row background and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors. The importer outlines the lettering in `shuffle-all-button.svg` and exports the entire control as `track_shuffle_all_button.xml`. It also generates the orange `track_shuffle_all_button_pressed.xml` using the same fill as the pressed Close button.
 
 ```sh
 python3 scripts/import-player-assets.py --group track-menu
 ```
 
-The pill's pointer area is wider than its visible shape to make dragging easier. Grabbing it preserves the finger's offset; tapping the rail centers the pill at that point. The rail, list scroll offset, and accessibility progress share the same clamped scroll range.
+Interactive scrollbars use a 48-unit pointer area around the 15-unit pill. Grabbing it preserves the finger's offset. Tapping the invisible track centers the pill at that point. The pill, list offset, and accessibility progress share the same clamped scroll range.
 
-Track rows show title and artist/album on two lines. The selected row uses a solid white background, black title/metadata, and the supplied black play indicator (or a black-tinted pause icon when paused). The scroll rail and letter bubble retain their dark gray background.
+Track rows show title and artist/album on two lines. The selected row uses a solid white background, black title/metadata, and the supplied black play indicator (or a black-tinted pause icon when paused). The letter bubble retains its dark gray background.
 
 ## Shared playback pressed assets
 

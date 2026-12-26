@@ -1,19 +1,15 @@
 package com.example.clocarmus.ui.player
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -46,14 +42,7 @@ internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, scroll: Sc
             Spacer(Modifier.height((33f * grid.scale).dp))
         }
     }
-    if (scroll.maxValue > 0) {
-        val viewport = with(LocalDensity.current) { (624f * grid.scale).dp.toPx() }
-        val thumb = (viewport / (viewport + scroll.maxValue) * 620f).coerceAtLeast(40f)
-        val offset = scroll.value.toFloat() / scroll.maxValue * (620f - thumb)
-        Box(grid.place(859f, 393f, 25f, 620f).background(Color(0xff707070)))
-        Box(grid.place(859f, 393f + offset, 27f, thumb)
-            .clip(RoundedCornerShape((3f * grid.scale).dp)).background(Color.White))
-    }
+    TrackScrollbar(grid, scroll, top = 393f, height = 620f, centerX = 872.5f)
 }
 
 @Composable

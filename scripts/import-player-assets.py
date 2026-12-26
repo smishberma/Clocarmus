@@ -36,6 +36,7 @@ RETIRED_ASSETS = {
     'app-drawer/search-apps.svg',
     'settings-screen/settings-icon.svg',
     'track-collections/playlist-button-toggle-on.svg',
+    'track-menu/scroll-pill.svg',
 }
 FOREGROUND_BACKGROUND_IDS = {
     ('app-drawer-redesign', 'search_bar'): 'rect307',

@@ -56,15 +56,7 @@ internal fun TrackCollectionsPopup(
             Spacer(Modifier.height((38f * grid.scale).dp))
         }
     }
-    if (scroll.maxValue > 0) {
-        val viewport = scroll.viewportSize.toFloat()
-        val fraction = viewport / (viewport + scroll.maxValue)
-        Box(grid.place(907f, 441f, 24f, 550f).background(Color(0xff707070))) {
-            Box(Modifier.offset(y = (550f * grid.scale * (1f - fraction) * scroll.value / scroll.maxValue).dp)
-                .fillMaxWidth().height((550f * grid.scale * fraction).dp)
-                .background(Color.White, RoundedCornerShape((2f * grid.scale).dp)))
-        }
-    }
+    TrackScrollbar(grid, scroll, top = 441f, height = 550f, centerX = 919f)
 }
 
 @Composable

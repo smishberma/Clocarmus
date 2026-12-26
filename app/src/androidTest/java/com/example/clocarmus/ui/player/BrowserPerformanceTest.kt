@@ -73,6 +73,49 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         }
     }
 
+    fun testShortBrowserScrollbarPreservesGrabOffsetAndDragsToBothEnds() {
+        val activity = startPlayer()
+        val scroll = LazyListState()
+        val tracks = demoTracks.take(6)
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        TrackMenuPane(PlayerGrid(maxWidth.value, maxHeight.value), tracks, null, false,
+                            scroll, "", {}, {}, {}, {}, {})
+                    }
+                }
+            }
+            await { scroll.canScrollForward }
+            val bounds = Rect().also { awaitNode("tracks scrollbar").getBoundsInScreen(it) }
+            // Use the edge of the wide touch area, away from the slim visible pill.
+            val x = (bounds.left + 2).toFloat()
+            val grabY = bounds.exactCenterY()
+            val downTime = SystemClock.uptimeMillis()
+            fun send(action: Int, y: Float) {
+                val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+                try {
+                    instrumentation.sendPointerSync(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+            send(MotionEvent.ACTION_DOWN, grabY)
+            try {
+                awaitNode(tracks.first().title.first().toString())
+                await { !scroll.canScrollBackward }
+                send(MotionEvent.ACTION_MOVE, (bounds.bottom - 1).toFloat())
+                await { !scroll.canScrollForward }
+                send(MotionEvent.ACTION_MOVE, (bounds.top + 1).toFloat())
+                await { !scroll.canScrollBackward }
+            } finally {
+                send(MotionEvent.ACTION_UP, (bounds.top + 1).toFloat())
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     fun testShuffleAllUsesAppliedSearchAndReturnsToThePlayer() {
         val activity = startPlayer()
         try {
