@@ -16,6 +16,20 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Mute Icon in the Shared Volume Bar
+
+Agreed 2026-12-26 · Implemented.
+
+- Show the white mute icon everywhere the shared volume bar appears whenever Android’s media stream is muted or its volume is zero. Respond to slider drags, Android controls, hardware buttons and steering-wheel controls that change the media stream.
+- Keep the speaker body at exactly the same visible size and position in both states. Replace the sound waves with the × and render the entire muted glyph in white. Align the visible artwork despite the different SVG canvas sizes. Use the [mute asset](design/assets/main-player/audio-mute.svg) and [normal speaker](design/assets/shared/volume-slider-icon.svg).
+- Switch icons immediately based on the actual media state, independently of the slider fill animation. Restore the normal icon as soon as the stream is unmuted and volume is above zero. Use no crossfade. Preserve the slider’s existing gestures and volume adjustment behavior.
+
+On `headunit_a6` (API 23), checked the player and Menu with the emulator's
+volume-mute key and dragged the player slider to and from zero. The focused
+volume and rendering tests passed on API 23 and API 29. Captures are in
+`build/visual-comparison/shared-volume-mute/`. Physical steering-wheel controls
+remain unverified.
+
 ### Shuffle All in All Tracks
 
 Agreed 2026-12-22 · Implemented.
@@ -146,7 +160,7 @@ Validated on `headunit_a6` (API 23). Both Menu pages were captured, and checks c
 
 Agreed 2026-12-07 · Implemented. This visual fix applies wherever the shared volume and seek sliders appear.
 
-- At zero volume or zero playback progress, the active fill is empty. Keep the volume speaker icon visible.
+- At zero volume or zero playback progress, the active fill is empty. Show the white mute icon at zero volume.
 - Just above zero, show only the part of the white fill’s rounded tip that falls inside the pill-shaped track. As the value increases, the sliver grows into the rounded fill. Keep the white fill inside the track outline throughout playback and dragging. See the [slider redesign](design/screens/main-player-screen/redesign/slider-redesign.png).
 - Verify both sliders at zero, just above zero, midrange and maximum. Check the curved left edge as each slider returns to zero.
 
@@ -166,7 +180,7 @@ Agreed 2026-12-07 · Implemented. This reference supersedes earlier player layou
 - Use `play-button01.svg` and `pause-button01.svg` for the centered Play and Pause buttons. Both show a white circle with a transparent symbol that reveals the player background. While held, the circle changes to the shared orange and the cutout continues to show the background. Give them a touch target slightly larger than the visible circle. Bring Previous and Next inward to the reference positions. Use this shared transport layout wherever playback controls appear, including browsers, settings and overlays.
 - Match the white circles for Repeat one and Repeat all to the size of the active Shuffle circle.
 - Below Queues, show the crossed-out bell at 40% opacity while idle. It ignores taps and exposes no click action. When Folder Filter is enabled, replace the bell with the Filter on icon at full opacity and 127.05% of the idle icon's size. Tapping it opens the existing Folder Filter screen. Both states dim with the other controls on inactivity. Disabling Filter restores the idle bell. Remove the old Filter icon and touch target beside Play/Pause on every screen. The notification position on the main player is the sole location for this indicator.
-- Use the supplied `audio-bar-background.svg` and `seeker-background-redesign.svg` at 90% opacity for the pill tracks. Keep the solid white active fills with rounded ends and retain the volume speaker glyph. Move seek slightly upward with the time labels above it and remove its separate visible thumb. Apply the styling everywhere these sliders appear. Preserve drag target sizes, drag-only gestures, live volume changes and seek preview with commit on release.
+- Draw both pill track backgrounds in white at 30% opacity, matching version 1.0.8. Keep the solid white active fills with rounded ends and retain the volume speaker glyph. Move seek slightly upward with the time labels above it and remove its separate visible thumb. Apply the styling everywhere these sliders appear. Preserve drag target sizes, drag-only gestures, live volume changes and seek preview with commit on release.
 - Build and compare the main player with the redesign on `headunit_a6`. Check both Play/Pause states and whole-circle press feedback, idle and active notification taps before and after dimming, and slider dragging near both ends. Check a browser and Settings for consistent shared controls and removal of the former Filter shortcut.
 
 Validation on `headunit_a6` (API 23, 1280×720) covered both Play/Pause states and press feedback, slider endpoint drags, both notification states before and after dimming, and the shared controls in All Tracks, Settings, and Track Info. The debug build, compatibility verification, lint, 257 JVM tests, and three Filter navigation tests passed. The opt-in shuffle scalability benchmark was skipped. Captures are in `build/visual-comparison/shared-playback-redesign/`. Physical head-unit validation remains pending.
@@ -315,6 +329,7 @@ Agreed on 2026-11-29. The [Menu redesign](#menu-screen-redesign-and-app-wide-bac
 - Missing or invalid years belong to Unknown year, ordered after all valid years. Include only groups with matching library tracks; use existing source-availability and track identity rules, keeping distinct file copies as distinct tracks.
 - Selecting a year opens its track list directly, without an options screen. Use the shared track browser, with TRACKS heading and the selected year beneath it, alphabetical song-title ordering, and Artist - Album subtitles.
 - Reuse existing track indicators, scrolling, long-text behavior, and long-press Track Options. Selecting a track queues the displayed year collection (or matching search subset), preserving the user's shuffle setting and following existing collection/Genuine Shuffle rules; do not introduce a separate playback path.
+- Show a draggable scrollbar when the Years list or a year's track list exceeds the viewport. Hide the floating fast-scroll character indicator on both screens.
 - Opening Years or a year does not arm automatic return. Selecting a track uses the existing 15-second inactivity return rules, including cancellation during search/editing/popups.
 - Search on the Years list matches year labels, including Unknown year. Search within year tracks matches song titles in that year only. Selecting a filtered track queues all matching tracks in that year under the existing search playback rules.
 - Ordinary app Back and Android Back follow year Tracks > Years > Menu page one, subject to existing search-dismissal precedence. Preserve query, scroll, and last-selected year within the session; keep track-browser state scoped per year. Long-pressing Back returns directly to the main player.

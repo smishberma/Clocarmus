@@ -181,13 +181,33 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         }
     }
 
+    fun testYearsScrollbarsJumpWithoutFloatingIndicator() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            click("Years")
+            click("2020")
+            assertScrollbarJumpWithoutIndicator("tracks", "Saffron", "S")
+            click("Back")
+            assertScrollbarJumpWithoutIndicator("years", "1982", "1")
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     fun testYearSearchScopeAndQueriesSurviveBackNavigation() {
         val activity = startPlayer()
         try {
             click("Menu")
             click("Years")
+            awaitNode("years scrollbar")
             search("years", "2024")
+            awaitNode("2024")
+            assertNull(find("years scrollbar"))
             click("2024")
+            awaitNode("Journey")
+            awaitNode("Together")
+            assertNull(find("tracks scrollbar"))
             search("tracks", "Journey")
             awaitNode("Journey")
             assertNull(find("Together"))
@@ -225,8 +245,10 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             val pill = Rect().also { awaitNode("Cancel search").getBoundsInScreen(it) }
             val empty = Rect().also { awaitNode("No matching tracks").getBoundsInScreen(it) }
             assertTrue("The empty message must be below the pill", empty.top >= pill.bottom)
+            assertNull(find("tracks scrollbar"))
             click("Cancel search")
             awaitNode("Amber")
+            awaitNode("tracks scrollbar")
             assertNull(find("Cancel search"))
             awaitNode("Search tracks")
         } finally {
@@ -368,6 +390,17 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
                 .putExtra("reference_preview", true)) as MainActivity
         await { activity.hasWindowFocus() }
         return activity
+    }
+
+    private fun assertScrollbarJumpWithoutIndicator(scope: String, lastRow: String, indicator: String) {
+        val rect = Rect().also { awaitNode("$scope scrollbar").getBoundsInScreen(it) }
+        // The outgoing pane blocks touches until its crossfade finishes.
+        SystemClock.sleep(PLAYER_PANE_FADE_DURATION_MS.toLong())
+        assertNull(find(lastRow))
+        pressAt(rect.centerX().toFloat(), (rect.bottom - 1).toFloat(), MotionEvent.ACTION_UP) {
+            awaitNode(lastRow)
+            assertNull("The $scope scrollbar must hide the floating indicator", find(indicator))
+        }
     }
 
     private fun tapRail(bottom: Boolean) {

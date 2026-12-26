@@ -201,8 +201,8 @@ internal fun BrowserPane(
     trackRows: Boolean = false,
     onDoneReordering: (() -> Unit)? = null,
     onMove: (String, String) -> Unit = { _, _ -> },
-    showScrollbar: Boolean = true,
     proportionalScrollbar: Boolean = false,
+    showAlphabetIndicator: Boolean = true,
     folderRows: Boolean = false,
     folderTextInset: Float = 130f,
     folderRowGap: Float = 42f,
@@ -330,14 +330,12 @@ internal fun BrowserPane(
             trailingGap = false,
             onMove = { original, id, target -> onMove(id, original[target]) },
             scrollbar = { shown, enabled ->
-                if (showScrollbar) {
-                    val previewTitles = object : AbstractList<String>() {
-                        override val size get() = shown.size
-                        override fun get(index: Int) = shown[index].title
-                    }
-                    BrowserScrollbar(grid, scroll, geometry, viewport, previewTitles, searchName,
-                        proportionalScrollbar || !showSearch, railTop, enabled, railHeight)
+                val previewTitles = object : AbstractList<String>() {
+                    override val size get() = shown.size
+                    override fun get(index: Int) = shown[index].title
                 }
+                BrowserScrollbar(grid, scroll, geometry, viewport, previewTitles, searchName,
+                    proportionalScrollbar || !showSearch, railTop, showAlphabetIndicator, enabled, railHeight)
             },
             rowContent = rowContent
         )
@@ -356,9 +354,9 @@ internal fun BrowserPane(
     }
     if (titles.isEmpty() && emptyMessage.isNotEmpty()) PlayerLabel(emptyMessage, grid.place(83f, 312f + listOffset, 760f, 88f), 46f * grid.scale,
         alignment = Alignment.CenterStart)
-    if (showScrollbar && !reordering) BrowserScrollbar(grid, scroll, geometry, viewport, titles, searchName,
+    if (!reordering) BrowserScrollbar(grid, scroll, geometry, viewport, titles, searchName,
         proportional = proportionalScrollbar || heading == "ALBUM TRACKS" || !showSearch,
-        top = railTop, height = railHeight)
+        top = railTop, showAlphabetIndicator = showAlphabetIndicator, height = railHeight)
 
     if (searching) AlertDialog(onDismissRequest = { searching = false }, title = { Text("Search $searchName") },
         text = { OutlinedTextField(draft, onValueChange = { onSearchEdited(); draft = it }, singleLine = true, label = { Text("Search $searchName") }) },
@@ -369,19 +367,20 @@ internal fun BrowserPane(
 @Composable
 private fun BrowserScrollbar(grid: PlayerGrid, scroll: LazyListState, geometry: BrowserListGeometry,
     viewport: Int, titles: List<String>, searchName: String, proportional: Boolean, top: Float,
-    enabled: Boolean = true, height: Float = 708f) {
+    showAlphabetIndicator: Boolean, enabled: Boolean = true, height: Float = 708f) {
     val maximum = geometry.maximum(viewport)
     val pixels = geometry.pixels(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset).coerceIn(0, maximum)
     Scrollbar(grid, pixels, maximum, scroll.isScrollInProgress, { value ->
         val target = geometry.position(value.coerceIn(0, maximum))
         scroll.scrollToItem(target.index, target.offset)
-    }, titles, searchName, proportional, top, true, enabled, height, viewport.toFloat())
+    }, titles, searchName, proportional, top, showAlphabetIndicator, enabled, height, viewport.toFloat())
 }
 
 private val ColorScrollRail = Color(0xff494949)
 
 @Composable
 internal fun TrackScrollbar(grid: PlayerGrid, scroll: ScrollState, titles: List<String>, searchName: String, proportional: Boolean = false, top: Float = 312f, showAlphabetIndicator: Boolean = true) {
+    if (scroll.viewportSize == 0) return
     Scrollbar(grid, scroll.value, scroll.maxValue, scroll.isScrollInProgress, { scroll.scrollTo(it) },
         titles, searchName, proportional, top, showAlphabetIndicator)
 }
@@ -401,6 +400,7 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
     scrollTo: suspend (Int) -> Unit, titles: List<String>, searchName: String,
     proportional: Boolean, top: Float, showAlphabetIndicator: Boolean, enabled: Boolean = true,
     height: Float = 708f, viewportPx: Float? = null) {
+    if (maximum <= 0) return
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val railHeight = height * grid.scale
@@ -410,12 +410,9 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
         else 88f * grid.scale
     val pillWidth = 88f * grid.scale * 2.9479708f / 9.6478851f
     val travelPx = with(density) { (railHeight - pillHeight).dp.toPx() }
-    val fraction = if (maximum > 0) value.toFloat() / maximum else 0f
+    val fraction = value.toFloat() / maximum
     var dragging by remember { mutableStateOf(false) }
     val currentFraction by rememberUpdatedState(fraction)
-    val currentMax by rememberUpdatedState(maximum)
-    val scrollable = maximum > 0
-    val canScroll = scrollable && enabled
     val jump: (Float) -> Unit = { value ->
         scope.launch { scrollTo((value.coerceIn(0f, 1f) * maximum).roundToInt()) }
     }
@@ -426,10 +423,10 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
             contentDescription = "$searchName scrollbar"
             if (showAlphabetIndicator) stateDescription = fastScrollLetter(titles, fraction)
             progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-            setProgress { if (canScroll) { jump(it); true } else false }
+            setProgress { if (enabled) { jump(it); true } else false }
         }
-        .pointerInput(travelPx, canScroll) {
-            if (!canScroll) return@pointerInput
+        .pointerInput(travelPx, enabled) {
+            if (!enabled) return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val pillTop = currentFraction * travelPx
@@ -446,7 +443,7 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
                         change.consume()
-                        if (currentMax > 0) latestJump(fastScrollFraction(change.position.y - grabOffset, travelPx))
+                        latestJump(fastScrollFraction(change.position.y - grabOffset, travelPx))
                     } while (true)
                 } finally {
                     dragging = false
@@ -454,11 +451,11 @@ private fun Scrollbar(grid: PlayerGrid, value: Int, maximum: Int, scrolling: Boo
             }
         }) {
         Box(Modifier.align(Alignment.Center).width((24f * grid.scale).dp).fillMaxHeight().background(ColorScrollRail))
-        if (scrollable) Image(painterResource(R.drawable.track_scroll_pill), null,
+        Image(painterResource(R.drawable.track_scroll_pill), null,
             Modifier.align(Alignment.TopCenter).offset(y = ((railHeight - pillHeight) * fraction).dp)
                 .size(pillWidth.dp, pillHeight.dp), contentScale = if (proportional) ContentScale.FillBounds else ContentScale.Fit)
     }
-    if (showAlphabetIndicator && scrollable && (dragging || scrolling)) {
+    if (showAlphabetIndicator && (dragging || scrolling)) {
         PlayerLabel(fastScrollLetter(titles, fraction),
             grid.place(806f, top + (height - 88f) * fraction, 88f, 88f)
                 .clip(RoundedCornerShape(percent = 50)).background(ColorScrollRail),

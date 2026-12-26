@@ -78,8 +78,7 @@ internal fun FoldersPane(
         folderRowGap = if (directory == null) 42f else 44f, scrollbarTop = 312f,
         listTop = if (directory == null) 284f else 303f,
         cancelSearchTop = if (directory == null) 244f else 296f,
-        emptyMessage = if (query.isNotBlank()) "No matching folders or audio files" else "",
-        showScrollbar = directory == null || scroll.canScrollForward || scroll.canScrollBackward)
+        emptyMessage = if (query.isNotBlank()) "No matching folders or audio files" else "")
     Row(grid.place(60f, 161f, 880f, 48f), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.folder_folder_icon), null, Modifier.size((44f * grid.scale).dp))

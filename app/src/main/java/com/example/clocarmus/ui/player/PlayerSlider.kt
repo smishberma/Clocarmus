@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -39,7 +38,8 @@ internal fun MediaVolumeSlider(
             onInteraction()
             state.setFromSlider(it)
         },
-        modifier = modifier, label = "Media volume", scale = scale, volume = true, pointers = pointers
+        modifier = modifier, label = "Media volume", scale = scale, volume = true,
+        pointers = pointers, muted = state.isMuted
     )
 }
 
@@ -47,7 +47,7 @@ internal fun MediaVolumeSlider(
 internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier,
                          label: String, scale: Float, volume: Boolean = false,
                          enabled: Boolean = true, gestureKey: Any? = Unit, pointers: SliderPointers,
-                         onPreview: (Float?) -> Unit = {}) {
+                         muted: Boolean = false, onPreview: (Float?) -> Unit = {}) {
     val update by rememberUpdatedState(onValueChange)
     val previewUpdate by rememberUpdatedState(onPreview)
     val currentValue by rememberUpdatedState(value.coerceIn(0f, 1f))
@@ -55,9 +55,6 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
     var dragValue by remember(gestureKey, enabled) { mutableStateOf<Float?>(null) }
     val displayedValue = dragValue ?: currentValue
     val trackHeight = (if (volume) 61f else 49f) * scale
-    val trackBackground = painterResource(
-        if (volume) R.drawable.player_audio_bar_background else R.drawable.player_seeker_background_redesign
-    )
     val density = LocalDensity.current
     val trackPx = with(density) { trackHeight.dp.toPx() }
     // Preserve the seek grab area established by the former 66-pixel thumb.
@@ -112,9 +109,7 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
             val radius = trackPx / 2
             val corners = CornerRadius(radius)
             val trackSize = Size(size.width, trackPx)
-            translate(top = origin.y) {
-                with(trackBackground) { draw(size = trackSize, alpha = 0.9f) }
-            }
+            drawRoundRect(Color.White.copy(alpha = 0.3f), origin, trackSize, corners)
             val fillWidth = size.width * displayedValue
             if (fillWidth >= trackPx) {
                 drawRoundRect(Color.White, origin, Size(fillWidth, trackPx), corners)
@@ -132,8 +127,14 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
                 drawPath(sliver, Color.White)
             }
         }
-        if (volume) Image(painterResource(R.drawable.player_volume_slider_icon), null,
-            Modifier.align(Alignment.CenterStart).padding(start = (15f * scale).dp).size(trackHeight.dp), contentScale = ContentScale.Fit)
+        if (volume) {
+            val icon = if (muted) R.drawable.player_audio_mute else R.drawable.player_volume_slider_icon
+            Image(
+                painterResource(icon), null,
+                Modifier.align(Alignment.CenterStart).padding(start = (15f * scale).dp).size(trackHeight.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
     }
 }
 

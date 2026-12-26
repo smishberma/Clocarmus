@@ -140,6 +140,29 @@ def export_panel(source, filename, width):
     print(target.relative_to(ROOT))
 
 
+def align_mute_icon(mute):
+    svg = '{http://www.w3.org/2000/svg}'
+    normal = ET.parse(ROOT / 'design/assets/shared/volume-slider-icon.svg').getroot()
+    speaker_group = normal.find(f'{svg}g/{svg}g')
+    speaker = speaker_group.find(f'{svg}path[@id="path198"]')
+    for wave in ('path199', 'path200'):
+        speaker_group.remove(speaker_group.find(f'{svg}path[@id="{wave}"]'))
+    speaker.set('style', speaker.attrib['style'].replace('#000000', '#ffffff'))
+
+    # Match the SVGs' visible speaker bounds (Inkscape --query-all, in source px).
+    # Keep the normal path so both rendered speaker silhouettes match exactly.
+    normal_x, normal_y, normal_height = 9.16459, 10.6496, 26.7004
+    mute_x, mute_y, mute_height = 0.277247, 3.49289, 17.0142
+    svg_units_per_px = 12.7 / 48
+    scale = normal_height / mute_height * svg_units_per_px
+    x = normal_x * svg_units_per_px - mute_x * scale
+    y = normal_y * svg_units_per_px - mute_y * scale
+    cross = mute.find(f'{svg}g[@id="g1"]')
+    cross.set('transform', f'translate({x},{y}) scale({scale})')
+    normal.append(cross)
+    return normal
+
+
 if args.group in (None, 'app-drawer') and args.asset in (None, 'dock-redesign01'):
     export_panel(ROOT / 'design/screens/app-drawer/re-design/dock-redesign01.svg', 'drawer_dock_panel.png', 880)
 
@@ -194,6 +217,8 @@ for source in sorted(assets.rglob('*.svg')):
                 old_background is not None and child.get('id') == old_background
             ):
                 parent.remove(child)
+    if name == 'audio_mute':
+        tree = ET.ElementTree(align_mute_icon(root))
     tree.write(prepared, encoding='utf-8', xml_declaration=True)
     if name == 'volume_slider':
         # Keep the supplied background path. Compose draws the changing fill and separate icon.

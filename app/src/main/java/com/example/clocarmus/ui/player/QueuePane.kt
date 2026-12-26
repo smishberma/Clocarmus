@@ -30,7 +30,7 @@ internal fun QueuePane(grid: PlayerGrid, queue: TrackQueue, tracksById: Map<Stri
     BrowserHeading(grid, "QUEUE", R.drawable.player_queue_button, centerUnderVolume = true)
     val density = LocalDensity.current
     val rowPx = with(density) { ((126f * grid.scale).dp.roundToPx() + (14f * grid.scale).dp.roundToPx()).toFloat() }
-    val viewportPx = with(density) { (726f * grid.scale).dp.toPx() }
+    val viewportPx = with(density) { (726f * grid.scale).dp.roundToPx().toFloat() }
     val ids = remember(queue.entries) { queue.entries.map { it.id } }
     ReorderableTrackList(
         grid.place(53f, 277f, 827f, 726f), grid, queue.entries, ids, scroll, interactive,

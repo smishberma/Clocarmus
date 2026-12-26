@@ -134,8 +134,8 @@ internal fun FolderFilterPane(
             }
         }
         val density = LocalDensity.current
-        QueueScrollbar(grid, scroll, with(density) { (137f * scale).dp.toPx() },
-            with(density) { (625f * scale).dp.toPx() }, rows.map { it.entry.name },
+        QueueScrollbar(grid, scroll, with(density) { (137f * scale).dp.roundToPx().toFloat() },
+            with(density) { (625f * scale).dp.roundToPx().toFloat() }, rows.map { it.entry.name },
             showAlphabetIndicator = false, label = "Folder filter", top = 312f)
     }
 }

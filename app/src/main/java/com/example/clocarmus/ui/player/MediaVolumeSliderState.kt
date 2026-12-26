@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -68,9 +69,12 @@ internal class MediaVolumeSliderState(
     private var animation: Job? = null
     var value by mutableFloatStateOf(if (referencePreview) .62f else 0f)
         private set
+    var isMuted by mutableStateOf(false)
+        private set
 
     fun sync(animateChange: Boolean = true) {
         val level = audio.getStreamVolume(stream)
+        isMuted = level == 0 || audio.isStreamMute(stream)
         if (animateChange && level == lastLevel) return
         lastLevel = level
         cancelAnimation()
@@ -87,14 +91,14 @@ internal class MediaVolumeSliderState(
     }
 
     fun setFromSlider(fraction: Float) {
-        cancelAnimation()
         val level = (fraction * maxLevel).toInt()
-        val appliedLevel = if (level == lastLevel) level else {
-            audio.setStreamVolume(stream, level, 0)
-            audio.getStreamVolume(stream)
+        if (level == lastLevel) {
+            cancelAnimation()
+            value = level.toFloat() / maxLevel
+            return
         }
-        lastLevel = appliedLevel
-        value = appliedLevel.toFloat() / maxLevel
+        audio.setStreamVolume(stream, level, 0)
+        sync(animateChange = false)
     }
 
     fun cancelAnimation() {

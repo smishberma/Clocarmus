@@ -29,6 +29,7 @@ class MediaVolumeSliderTest : InstrumentationTestCase() {
         val audio = context.getSystemService(AudioManager::class.java)
         val stream = AudioManager.STREAM_MUSIC
         val originalLevel = audio.getStreamVolume(stream)
+        val originallyMuted = audio.isStreamMute(stream)
         val maxLevel = audio.getStreamMaxVolume(stream)
         assertTrue(maxLevel >= 4)
         val activity = instrumentation.startActivitySync(
@@ -39,6 +40,7 @@ class MediaVolumeSliderTest : InstrumentationTestCase() {
         try {
             audio.setStreamVolume(stream, 2, 0)
             val frames = LinkedBlockingQueue<Float>()
+            val muteChanges = LinkedBlockingQueue<Boolean>()
             val parentCompositions = AtomicInteger()
             lateinit var slider: MediaVolumeSliderState
             instrumentation.runOnMainSync {
@@ -52,10 +54,14 @@ class MediaVolumeSliderTest : InstrumentationTestCase() {
                             slider = volume
                             snapshotFlow { volume.value }.collect { frames.add(it) }
                         }
+                        LaunchedEffect(volume) {
+                            snapshotFlow { volume.isMuted }.collect { muteChanges.add(it) }
+                        }
                     }
                 })
             }
             assertEquals(2f / maxLevel, frames.poll(5, TimeUnit.SECONDS) ?: -1f, 0.0001f)
+            assertEquals(false, muteChanges.poll(5, TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
             val initialCompositions = parentCompositions.get()
 
@@ -69,14 +75,26 @@ class MediaVolumeSliderTest : InstrumentationTestCase() {
             instrumentation.waitForIdleSync()
             assertEquals("Volume frames recomposed the parent", initialCompositions, parentCompositions.get())
 
+            audio.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+            assertEquals(true, muteChanges.poll(5, TimeUnit.SECONDS))
+            audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0)
+            assertEquals(false, muteChanges.poll(5, TimeUnit.SECONDS))
+
             instrumentation.runOnMainSync {
                 slider.setFromSlider(0f)
                 assertEquals(0f, slider.value, 0.0001f)
+                assertTrue(slider.isMuted)
             }
             assertEquals(0, audio.getStreamVolume(stream))
+            instrumentation.runOnMainSync {
+                slider.setFromSlider(1f)
+                assertEquals(1f, slider.value, 0.0001f)
+                assertFalse(slider.isMuted)
+            }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             audio.setStreamVolume(stream, originalLevel, 0)
+            if (originallyMuted) audio.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
         }
     }
 

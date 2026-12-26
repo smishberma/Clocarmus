@@ -11,9 +11,11 @@ player returns, and long-press Back use the same transition as forward navigatio
 The volume slider and transport controls remain steady. Hardware volume changes
 animate the slider fill without recomposing the open browser. The slider listens
 for media volume, mute and output changes while the player activity is visible.
-When the activity becomes visible again, it reads the current media volume once
-and shows that level immediately. The clock remains
-steady except when switching to or from the app drawer on its half of the display.
+It switches immediately to the white mute glyph when the media stream is muted
+or its volume is zero, independently of the fill animation. When the activity
+becomes visible again, it shows the current media level and mute state
+immediately. The clock remains steady except when switching to or from the app
+drawer on its half of the display.
 
 Navigation snapshots retain the outgoing destination until its fade finishes.
 Outgoing views have their touch input and accessibility semantics suppressed and
@@ -26,7 +28,8 @@ identities. Each destination saves its first visible item and pixel offset; open
 track panels or returning through Menu retains that position. A changed search
 resets its results to the top. The supplied scrollbar uses rounded row heights and
 gaps, including the shorter folder rows, so dragging can jump across a large list
-without composing intermediate rows. All Tracks sorts and filters on Default when
+without composing intermediate rows. List scrollbars appear only when the content
+exceeds the viewport. All Tracks sorts and filters on Default when
 the library or query changes, retaining the query with its displayed results for
 playback scope. Transport and navigation recompositions reuse those results.
 When an applied query is nonblank, the shared browser shows Cancel search below

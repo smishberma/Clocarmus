@@ -47,6 +47,11 @@ draws solid white slider fills over the tracks, which have 90% opacity, and
 places the speaker glyph over the volume bar. The drawer Search import keeps
 its magnifier and outlined label as a foreground layer.
 
+The shared volume bar uses `volume-slider-icon.svg` for the normal speaker and
+`audio-mute.svg` for the muted ×. The mute import aligns the × to the normal
+speaker's visible bounds and reuses the exact speaker path in white. Regenerate
+the muted vector with `python3 scripts/import-player-assets.py --group main-player --asset audio-mute`.
+
 Inactive Shuffle and Repeat use the supplied fully opaque white glyphs with cancellation slashes. Their inactive state is distinguished by shape, so the shared inactivity fade applies the same opacity to active and inactive icons.
 
 ## Regenerating Android vectors

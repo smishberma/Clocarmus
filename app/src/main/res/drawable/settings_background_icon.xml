@@ -10,4 +10,22 @@
       android:fillColor="#00000000"
       android:strokeColor="#ffffff"
       android:strokeLineCap="round"/>
+  <path
+      android:pathData="m5.7183,4.4121c0,0 -1.187,-1.4179 -1.4179,-1.4179 -0.2308,0 -1.7476,1.7476 -1.7476,1.7476l2.9457,0.3298z"
+      android:strokeLineJoin="round"
+      android:strokeWidth="0.683504"
+      android:fillColor="#ffffff"
+      android:strokeLineCap="round"/>
+  <path
+      android:pathData="M2.23,2.0574m-0.6596,0a0.6596,0.6596 0,1 1,1.3192 0a0.6596,0.6596 0,1 1,-1.3192 0"
+      android:strokeLineJoin="round"
+      android:strokeWidth="0.529167"
+      android:fillColor="#ffffff"
+      android:strokeLineCap="round"/>
+  <path
+      android:pathData="m0.9194,4.6313c0,0 0.7925,-0.9466 0.9466,-0.9466 0.1541,0 1.1667,1.1667 1.1667,1.1667l-1.9665,0.2202z"
+      android:strokeLineJoin="round"
+      android:strokeWidth="0.456307"
+      android:fillColor="#ffffff"
+      android:strokeLineCap="round"/>
 </vector>

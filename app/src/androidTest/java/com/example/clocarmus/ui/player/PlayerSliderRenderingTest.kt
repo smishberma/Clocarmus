@@ -40,7 +40,7 @@ class PlayerSliderRenderingTest : InstrumentationTestCase() {
                                         PlayerSlider(
                                             value, {}, Modifier.size(200.dp, 64.dp),
                                             label = "Slider", scale = 1f, volume = volume,
-                                            pointers = SliderPointers()
+                                            pointers = SliderPointers(), muted = volume && value == 0f
                                         )
                                     }
                                 }
@@ -52,14 +52,18 @@ class PlayerSliderRenderingTest : InstrumentationTestCase() {
             }
             instrumentation.waitForIdleSync()
             instrumentation.runOnMainSync { view.draw(Canvas(bitmap)) }
+            assertEquals(Color.WHITE, bitmap.getPixel(px(32), px(32)))
+            assertEquals(Color.BLACK, bitmap.getPixel(px(32), rowHeight + px(32)))
+            assertEquals(Color.WHITE, bitmap.getPixel(px(66), px(32)))
+            assertEquals(bitmap.getPixel(px(75), px(32)), bitmap.getPixel(px(66), rowHeight + px(32)))
             for (column in 0..1) {
                 val left = sliderWidth * column
                 fun pixel(row: Int, x: Int, y: Int) = bitmap.getPixel(left + px(x), row * rowHeight + px(y))
                 val track = pixel(0, 6, 32)
                 // Allow one channel step for Canvas rounding after blending with the fixture background.
-                assertEquals(62.0, Color.red(track).toDouble(), 1.0)
-                assertEquals(59.0, Color.green(track).toDouble(), 1.0)
-                assertEquals(83.0, Color.blue(track).toDouble(), 1.0)
+                assertEquals(227.0, Color.red(track).toDouble(), 1.0)
+                assertEquals(206.0, Color.green(track).toDouble(), 1.0)
+                assertEquals(235.0, Color.blue(track).toDouble(), 1.0)
                 assertEquals(Color.WHITE, pixel(1, 6, 32))
                 assertEquals(track, pixel(1, 13, 32))
                 val nearTop = if (column == 0) 4 else 10
