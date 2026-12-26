@@ -81,7 +81,7 @@ internal fun FolderFilterPane(
         .background(if (enablePressed) Color.White else Color.Transparent)
         .toggleable(filter.enabled, interactionSource = enableInteraction, indication = null,
             enabled = hasSource && !saving, role = Role.Switch) { onChange(filter.copy(enabled = it)) }) {
-        if (!enablePressed) CroppedGradientPanelBackground(Modifier.matchParentSize())
+        CroppedGradientPanelBackground(Modifier.matchParentSize().alpha(if (enablePressed) 0f else 1f))
         Row(Modifier.fillMaxSize().padding(horizontal = (45f * scale).dp).alpha(if (enablePressed) 1f else opacity),
             verticalAlignment = Alignment.CenterVertically) {
             PlayerLabel("Enable", Modifier.weight(1f).fillMaxHeight(), 38f * scale, Alignment.CenterStart,

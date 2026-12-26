@@ -39,7 +39,7 @@ private fun playlistIcon(id: String) = when (id) {
 @Composable
 internal fun PlaylistsPane(
     grid: PlayerGrid, playlistId: String?, library: PlaylistLibrary,
-    tracks: List<TrackMenuEntry>, selectedTrackId: String?, playing: Boolean,
+    tracksById: Map<String, TrackMenuEntry>, selectedTrackId: String?, playing: Boolean,
     inactivity: BrowsingReturnInactivity, onChange: (PlaylistLibrary) -> Unit,
     onReorder: (String, String, String) -> Unit, onBack: () -> Unit, onOpen: (String) -> Unit,
     onSelect: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit, onEditingChanged: (Boolean) -> Unit
@@ -76,17 +76,16 @@ internal fun PlaylistsPane(
     BackHandler(enabled = editing && !trackOptions.active, onBack = finishEditing)
     val custom = library.custom.firstOrNull { it.id == playlistId }
     val title = builtInPlaylists[playlistId] ?: custom?.name.orEmpty()
-    val tracksById = remember(tracks) { tracks.associateBy { it.id } }
-    val playlistTrackIds = remember(playlistId, playlistId?.let(library::trackOrderInput)) {
-        playlistId?.let(library::trackIds).orEmpty()
-    }
-    val shownTracks = remember(playlistTrackIds, tracksById) {
-        playlistTrackIds.mapNotNull(tracksById::get)
-    }
-    val trackRows = remember(shownTracks) {
-        shownTracks.map { BrowserRow(it.id, it.title, "${it.artist} - ${it.album}") }
-    }
+    val detail = if (playlistId == null) null else rememberBrowserResults(
+        tracksById, playlistId, library.trackOrderInput(playlistId), query = ""
+    ) {
+        val tracks = library.trackIds(playlistId).mapNotNull(tracksById::get)
+        GroupedPage(rows = tracks.map(::trackBrowserRow), tracks = tracks)
+    }?.content
+    val shownTracks = detail?.tracks.orEmpty()
     if (playlistId == null) {
+        val sortedCustom = remember(library.custom) { library.sortedCustom }
+        val titles = remember(sortedCustom) { builtInPlaylists.values + sortedCustom.map { it.name } }
         PlayerBackButton(grid, onBack)
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
@@ -108,24 +107,24 @@ internal fun PlaylistsPane(
             Spacer(Modifier.height((50f * grid.scale).dp))
             Box(Modifier.padding(start = (31f * grid.scale).dp).fillMaxWidth().height((2f * grid.scale).dp).background(Color.White))
             Spacer(Modifier.height((50f * grid.scale).dp))
-            if (library.custom.isEmpty()) PlayerLabel("Tap + to create a playlist",
+            if (sortedCustom.isEmpty()) PlayerLabel("Tap + to create a playlist",
                 Modifier.fillMaxWidth().offset(x = (34f * grid.scale).dp).height((310f * grid.scale).dp), 46f * grid.scale, bold = true, color = Color(0xffaaaaaa))
-            library.sortedCustom.forEach { playlist ->
+            sortedCustom.forEach { playlist ->
                 PlayerLabel(playlist.name, Modifier.fillMaxWidth().height((105f * grid.scale).dp)
                     .combinedClickable(role = Role.Button, onClick = { onOpen(playlist.id) }, onLongClick = {
                         inactivity.cancel(); target = playlist.id; action = "playlist"
                     }).padding(start = (31f * grid.scale).dp), 58f * grid.scale, alignment = Alignment.CenterStart, marquee = true)
             }
         }
-        TrackScrollbar(grid, scroll, (builtInPlaylists.values + library.sortedCustom.map { it.name }).toList(), "playlists", top = 319f)
+        TrackScrollbar(grid, scroll, titles, "playlists", top = 319f)
     } else {
-        BrowserPane(grid, trackRows, selectedTrackId, playing,
-            trackScroll, "", {}, {}, {}, { if (editing) finishEditing() else onBack() }, { onSelect(it, shownTracks.toList(), ShuffleCollection(kind = "playlist", token = playlistId!!)) },
+        BrowserPane(grid, detail?.rows.orEmpty(), selectedTrackId, playing,
+            trackScroll, "", {}, {}, {}, { if (editing) finishEditing() else onBack() }, { onSelect(it, shownTracks, ShuffleCollection(kind = "playlist", token = playlistId!!)) },
             trackRows = true, showSearch = false, showHeading = false, emptyMessage = "", onLongClick = if (custom != null || playlistId == FAVORITES) { id ->
                 inactivity.cancel(); target = id; action = "track"
             } else null, onDoneReordering = if (editing) finishEditing else null,
             onMove = { id, target -> onReorder(playlistId, id, target) })
-        if (shownTracks.isEmpty()) {
+        if (detail != null && shownTracks.isEmpty()) {
             val emptyColor = Color(0xffaaaaaa)
             if (playlistId == FAVORITES) Image(painterResource(R.drawable.playlist_favorites), null,
                 grid.place(463f, 491f, 74f, 74f), colorFilter = ColorFilter.tint(emptyColor))

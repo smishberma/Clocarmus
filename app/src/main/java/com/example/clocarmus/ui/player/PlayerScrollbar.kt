@@ -5,7 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -14,12 +14,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
 import kotlinx.coroutines.launch
@@ -52,7 +54,7 @@ internal fun BrowserScrollbar(
     showAlphabetIndicator: Boolean, enabled: Boolean = true, height: Float = 708f
 ) {
     val maximum = geometry.maximum(viewport)
-    val pixels = geometry.pixels(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
+    val pixels = { geometry.pixels(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }
     PlayerScrollbar(grid, pixels, maximum, viewport, top, height,
         label = searchName, titles = titles, showAlphabetIndicator = showAlphabetIndicator,
         scrolling = scroll.isScrollInProgress, enabled = enabled) { value ->
@@ -66,7 +68,7 @@ internal fun TrackScrollbar(
     grid: PlayerGrid, scroll: ScrollState, titles: List<String> = emptyList(), searchName: String? = null,
     top: Float = 312f, showAlphabetIndicator: Boolean = true, height: Float = 708f, centerX: Float = 932f
 ) {
-    PlayerScrollbar(grid, scroll.value, scroll.maxValue, scroll.viewportSize, top, height, centerX,
+    PlayerScrollbar(grid, { scroll.value }, scroll.maxValue, scroll.viewportSize, top, height, centerX,
         label = searchName, titles = titles, showAlphabetIndicator = searchName != null && showAlphabetIndicator,
         scrolling = scroll.isScrollInProgress,
         scrollTo = if (searchName == null) null else { value -> scroll.scrollTo(value) })
@@ -79,7 +81,7 @@ internal fun QueueScrollbar(
     top: Float = 294f, enabled: Boolean = true
 ) {
     val maximum = (titles.size * rowPx - viewportPx).roundToInt().coerceAtLeast(0)
-    val pixels = (scroll.firstVisibleItemIndex * rowPx + scroll.firstVisibleItemScrollOffset).roundToInt()
+    val pixels = { (scroll.firstVisibleItemIndex * rowPx + scroll.firstVisibleItemScrollOffset).roundToInt() }
     PlayerScrollbar(grid, pixels, maximum, viewportPx.roundToInt(), top,
         label = label, titles = titles, showAlphabetIndicator = showAlphabetIndicator,
         scrolling = scroll.isScrollInProgress, enabled = enabled) { value ->
@@ -89,13 +91,15 @@ internal fun QueueScrollbar(
 
 @Composable
 private fun PlayerScrollbar(
-    grid: PlayerGrid, value: Int, maximum: Int, viewport: Int, top: Float,
+    grid: PlayerGrid, pixels: () -> Int, maximum: Int, viewport: Int, top: Float,
     height: Float = 708f, centerX: Float = 932f, label: String? = null, titles: List<String> = emptyList(),
     showAlphabetIndicator: Boolean = false, scrolling: Boolean = false, enabled: Boolean = true,
     scrollTo: (suspend (Int) -> Unit)? = null
 ) {
     if (maximum <= 0 || viewport <= 0) return
-    val fraction = value.coerceIn(0, maximum).toFloat() / maximum
+    // Read the live scroll position in the layer, semantics and gesture callbacks.
+    // Moving the pill should not recompose the rail or redraw its vector end caps.
+    val fraction = { pixels().coerceIn(0, maximum).toFloat() / maximum }
     val pill = painterResource(R.drawable.track_scroll_pill_new)
     val density = LocalDensity.current
     val minLength = with(density) { (MIN_PILL_LENGTH * grid.scale).dp.toPx() }
@@ -105,19 +109,18 @@ private fun PlayerScrollbar(
     val interaction = if (label == null || scrollTo == null) Modifier else {
         val scope = rememberCoroutineScope()
         val currentFraction by rememberUpdatedState(fraction)
-        val jump: (Float) -> Unit = { target ->
-            scope.launch {
-                val offset = (target.coerceIn(0f, 1f).toDouble() * maximum).roundToInt()
-                scrollTo(offset)
-            }
+        val latestScrollTo by rememberUpdatedState(scrollTo)
+        fun jump(offset: Int) {
+            scope.launch { latestScrollTo(offset) }
         }
-        val latestJump by rememberUpdatedState(jump)
+        fun offsetFor(target: Float) = (target.coerceIn(0f, 1f).toDouble() * maximum).roundToInt()
 
         Modifier.semantics {
             contentDescription = "$label scrollbar"
-            if (showAlphabetIndicator) stateDescription = fastScrollLetter(titles, fraction)
-            progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-            setProgress { if (enabled) { jump(it); true } else false }
+            val progress = fraction()
+            if (showAlphabetIndicator) stateDescription = fastScrollLetter(titles, progress)
+            progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+            setProgress { if (enabled) { jump(offsetFor(it)); true } else false }
         }.pointerInput(viewport, maximum, minLength, enabled) {
             if (!enabled) return@pointerInput
             awaitEachGesture {
@@ -125,20 +128,25 @@ private fun PlayerScrollbar(
                 val track = size.height.toFloat()
                 val length = scrollbarPillLength(track, viewport, maximum, minLength)
                 val travel = track - length
-                val pillTop = currentFraction * travel
+                val pillTop = currentFraction() * travel
                 // Grabbing the pill preserves the finger's offset; tapping the track centers it.
                 val grabOffset = if (down.position.y in pillTop..(pillTop + length))
                     down.position.y - pillTop else length / 2f
                 dragging = true
                 down.consume()
-                latestJump(fastScrollFraction(down.position.y - grabOffset, travel))
+                var lastOffset = offsetFor(fastScrollFraction(down.position.y - grabOffset, travel))
+                jump(lastOffset)
                 try {
                     do {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
                         change.consume()
-                        latestJump(fastScrollFraction(change.position.y - grabOffset, travel))
+                        val offset = offsetFor(fastScrollFraction(change.position.y - grabOffset, travel))
+                        if (offset != lastOffset) {
+                            lastOffset = offset
+                            jump(offset)
+                        }
                     } while (true)
                 } finally {
                     dragging = false
@@ -147,14 +155,16 @@ private fun PlayerScrollbar(
         }
     }
 
-    Canvas(position.then(interaction)) {
+    Canvas(position.then(interaction).graphicsLayer {
         val length = scrollbarPillLength(size.height, viewport, maximum, minLength)
-        val pillTop = (size.height - length) * fraction
+        translationY = (size.height - length) * fraction()
+    }) {
+        val length = scrollbarPillLength(size.height, viewport, maximum, minLength)
         val left = (size.width - pillWidth) / 2f
         val radius = pillWidth / 2f
         val artwork = Size(pillWidth, pillWidth * pill.intrinsicSize.height / pill.intrinsicSize.width)
         // Scale the artwork uniformly at either end and change only the length of the white center.
-        translate(left, pillTop) {
+        translate(left, 0f) {
             clipRect(left = 0f, top = 0f, right = pillWidth, bottom = radius) {
                 with(pill) { draw(artwork) }
             }
@@ -167,8 +177,12 @@ private fun PlayerScrollbar(
         }
     }
     if (showAlphabetIndicator && (dragging || scrolling)) {
-        PlayerLabel(fastScrollLetter(titles, fraction),
-            grid.place(806f, top + (height - 88f) * fraction, 88f, 88f)
+        val letter by remember(titles, fraction) {
+            derivedStateOf { fastScrollLetter(titles, fraction()) }
+        }
+        PlayerLabel(letter,
+            grid.place(806f, top, 88f, 88f)
+                .offset { IntOffset(0, ((height - 88f) * grid.scale * fraction()).dp.roundToPx()) }
                 .clip(RoundedCornerShape(percent = 50)).background(Color(0xff494949)),
             54f * grid.scale, bold = true)
     }

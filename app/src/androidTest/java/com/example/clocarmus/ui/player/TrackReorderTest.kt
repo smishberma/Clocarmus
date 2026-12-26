@@ -147,7 +147,7 @@ class TrackReorderTest : InstrumentationTestCase() {
         val drops = AtomicInteger()
         val frameRequests = AtomicInteger()
         withPane(frameRequests) { grid, inactivity ->
-            PlaylistsPane(grid, playlist.id, library.value, tracks(ids), ids.first(), true, inactivity,
+            PlaylistsPane(grid, playlist.id, library.value, tracks(ids).associateBy { it.id }, ids.first(), true, inactivity,
                 { library.value = it },
                 { id, track, target ->
                     drops.incrementAndGet()

@@ -18,18 +18,21 @@ internal val TrackMenuEntry.effectiveAlbumArtist: String
 internal val TrackMenuEntry.albumIdentity: AlbumIdentity
     get() = AlbumIdentity(album.ifBlank { "Unknown album" }, effectiveAlbumArtist)
 
-internal data class AlbumEntry(val identity: AlbumIdentity, val tracks: List<TrackMenuEntry>) {
-    val year: String get() = tracks.mapNotNull { it.year?.takeIf(String::isNotBlank) }
-        .groupingBy { it }.eachCount().entries
-        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-        .firstOrNull()?.key ?: "Unknown year"
-    val subtitle: String get() {
+internal class AlbumEntry(val identity: AlbumIdentity, private val members: List<TrackMenuEntry>) {
+    val tracks by lazy { albumTrackOrder(members) }
+    val year: String by lazy {
+        members.asSequence().mapNotNull { it.year?.takeIf(String::isNotBlank) }
+            .groupingBy { it }.eachCount().entries
+            .minWithOrNull(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            ?.key ?: "Unknown year"
+    }
+    val subtitle: String by lazy {
         // Keep artist, year and count separate so RTL names cannot reorder neighboring fields.
         val artist = identity.artist
         val releaseYear = year
-        val count = tracks.size
+        val count = members.size
         // Reserve room for the controls, separators, and up to ten count digits.
-        return buildString(artist.length + releaseYear.length + 28) {
+        buildString(artist.length + releaseYear.length + 28) {
             append(FIRST_STRONG_ISOLATE)
             append(artist)
             append(POP_DIRECTIONAL_ISOLATE)
@@ -49,10 +52,15 @@ internal fun albumTrackOrder(tracks: List<TrackMenuEntry>): List<TrackMenuEntry>
     compareBy<TrackMenuEntry> { it.discNumber?.takeIf { n -> n > 0 } ?: 1 }
         .thenBy { it.trackNumber?.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })
-internal fun groupAlbums(tracks: List<TrackMenuEntry>): List<AlbumEntry> = tracks.groupBy { it.albumIdentity }
-    .map { (id, entries) -> AlbumEntry(id, albumTrackOrder(entries)) }
-    .sortedWith(compareBy<AlbumEntry, String>(String.CASE_INSENSITIVE_ORDER) { it.identity.title }
+internal fun indexAlbums(tracks: List<TrackMenuEntry>): Map<AlbumIdentity, AlbumEntry> =
+    tracks.groupBy { it.albumIdentity }.mapValues { (id, entries) -> AlbumEntry(id, entries) }
+
+internal fun orderAlbums(albums: Collection<AlbumEntry>): List<AlbumEntry> =
+    albums.sortedWith(compareBy<AlbumEntry, String>(String.CASE_INSENSITIVE_ORDER) { it.identity.title }
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.identity.artist })
+
+internal fun groupAlbums(tracks: List<TrackMenuEntry>): List<AlbumEntry> =
+    orderAlbums(indexAlbums(tracks).values)
 internal fun artistCollection(tracks: List<TrackMenuEntry>, name: String, scope: ArtistScope): List<TrackMenuEntry> =
     tracks.filter { (if (scope == ArtistScope.ALBUM) it.effectiveAlbumArtist else it.artist.ifBlank { "Unknown artist" }) == name }
         .sortedWith(compareBy<TrackMenuEntry, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })
@@ -98,5 +106,7 @@ internal val demoLibraryTracks = (demoArtistTracks + demoAlbumTracks + marqueeDe
 internal fun playableTrack(tracks: List<TrackMenuEntry>, selectedId: String): TrackMenuEntry? {
     val index = tracks.indexOfFirst { it.id == selectedId }
     if (index < 0) return null
-    return (tracks.drop(index) + tracks.take(index)).firstOrNull { it.available }
+    for (i in index until tracks.size) if (tracks[i].available) return tracks[i]
+    for (i in 0 until index) if (tracks[i].available) return tracks[i]
+    return null
 }

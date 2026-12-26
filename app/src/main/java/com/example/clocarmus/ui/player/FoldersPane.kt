@@ -18,6 +18,14 @@ import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
 import java.util.Locale
 
+private class FolderBrowserPage(
+    val tree: FolderTree,
+    val rows: List<BrowserRow>,
+    val tracks: List<TrackMenuEntry>,
+    val entryByTrack: Map<String, String>,
+    val empty: Boolean
+)
+
 @Composable
 internal fun FoldersPane(
     grid: PlayerGrid, directory: String?, preview: String?, selectedTrackId: String?, playing: Boolean,
@@ -31,8 +39,6 @@ internal fun FoldersPane(
     var reconnect by remember { mutableStateOf<String?>(null) }
     val scroll = rememberLazyListState()
     ObserveBrowserScroll(scroll, inactivity)
-    var previousQuery by rememberSaveable { mutableStateOf(query) }
-    LaunchedEffect(query) { if (query != previousQuery) scroll.scrollToItem(0); previousQuery = query }
     val sourceId = remember(directory) { directory?.let { tree.source(it)?.id } }
     LaunchedEffect(tree, directory) {
         if (directory != null && tree.get(directory)?.let { tree.accessible(it) } != true) {
@@ -48,28 +54,44 @@ internal fun FoldersPane(
         }
     }
     BackHandler(enabled = !LocalTrackOptions.current.active, onBack = back)
-    val contents = tree.contents(directory, query).let { entries ->
-        // The reference root preserves its drawn order; normal browsing always sorts naturally.
-        if (preview == "folders" && directory == null && query.isEmpty())
+    val results = rememberBrowserResults(tree, directory, preview, query = query) {
+        val entries = tree.contents(directory, query)
+        // The reference root preserves its drawn order.
+        val contents = if (preview == "folders" && directory == null && query.isEmpty())
             listOf("music", "oriental", "mix").mapNotNull { id -> entries.find { it.id == id } }
         else entries
+        val rows = buildList {
+            if (directory != null && query.isEmpty()) {
+                add(BrowserRow("folder:parent", "Previous directory", "", R.drawable.folder_previous_folder))
+            }
+            contents.forEach { entry ->
+                add(BrowserRow(entry.id, entry.name,
+                    if (query.isNotEmpty()) tree.path(entry, directory)
+                    else if (!tree.accessible(entry)) "Unavailable — reconnect source" else "",
+                    if (entry.directory) R.drawable.folder_folder_icon else R.drawable.folder_audio_file_icon,
+                    audio = !entry.directory))
+            }
+        }
+        val entryByTrack = buildMap {
+            contents.forEach { entry ->
+                val track = entry.track
+                if (track != null && track.id !in this) put(track.id, entry.id)
+            }
+        }
+        FolderBrowserPage(tree, rows, tree.queue(entries), entryByTrack, contents.isEmpty())
     }
+    ResetScrollForBrowserQuery(scroll, query, results?.query)
+    val displayed = results?.content
     val trackOptions = LocalTrackOptions.current
-    val rows = buildList {
-        if (directory != null && query.isEmpty()) add(BrowserRow("folder:parent", "Previous directory", "", R.drawable.folder_previous_folder))
-        contents.forEach { entry -> add(BrowserRow(entry.id, entry.name,
-            if (query.isNotEmpty()) tree.path(entry, directory) else if (!tree.accessible(entry)) "Unavailable — reconnect source" else "",
-            if (entry.directory) R.drawable.folder_folder_icon else R.drawable.folder_audio_file_icon,
-            audio = !entry.directory)) }
-    }
-    BrowserPane(grid, rows, contents.firstOrNull { it.track?.id == selectedTrackId }?.id ?: selectedFolder,
+    BrowserPane(grid, displayed?.rows.orEmpty(), displayed?.entryByTrack?.get(selectedTrackId) ?: selectedFolder,
         playing, scroll, query, { query = it }, onSearchVisibilityChanged, { inactivity.cancel() }, back,
         onSelect = { id ->
             if (id == "folder:parent") back() else tree.get(id)?.let { entry ->
                 when {
                     !tree.accessible(entry) -> reconnect = tree.source(id)?.name ?: entry.name
                     entry.directory -> { selectedFolder = id; query = ""; onDirectory(id) }
-                    else -> onSelectTrack(entry.track!!.id, tree.queue(directory, query), ShuffleCollection(kind = "folder", directory = directory, query = query))
+                    else -> if (results != null && results.content.tree === tree) onSelectTrack(entry.track!!.id, results.content.tracks,
+                        ShuffleCollection(kind = "folder", directory = directory, query = results.query))
                 }
             }
         }, heading = "FOLDERS", searchName = "folders and audio files", showHeading = false,
@@ -78,7 +100,7 @@ internal fun FoldersPane(
         folderRowGap = if (directory == null) 42f else 44f, scrollbarTop = 312f,
         listTop = if (directory == null) 284f else 303f,
         cancelSearchTop = if (directory == null) 244f else 296f,
-        emptyMessage = if (query.isNotBlank()) "No matching folders or audio files" else "")
+        emptyMessage = if (results?.query == query && query.isNotBlank()) "No matching folders or audio files" else "")
     Row(grid.place(60f, 161f, 880f, 48f), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.folder_folder_icon), null, Modifier.size((44f * grid.scale).dp))
@@ -89,7 +111,7 @@ internal fun FoldersPane(
         PlayerLabel(entry.name.uppercase(Locale.ROOT), grid.place(60f, 222f, 880f, 54f),
             40f * grid.scale, bold = true, marquee = true)
     }
-    if (contents.isEmpty() && query.isBlank()) PlayerLabel("No folders or audio files",
+    if (displayed?.empty == true && query.isBlank()) PlayerLabel("No folders or audio files",
         grid.place(83f, if (directory != null) 455f else 312f, 760f, 130f),
         40f * grid.scale)
     reconnect?.let { name -> AlertDialog(onDismissRequest = { reconnect = null },

@@ -6,9 +6,12 @@ import android.content.res.AssetFileDescriptor
 import android.database.MatrixCursor
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.test.InstrumentationTestCase
+import com.example.clocarmus.MainActivity
 import com.example.clocarmus.library.*
 import com.example.clocarmus.playback.shuffle.*
 import com.example.clocarmus.ui.player.*
@@ -20,6 +23,8 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Real decoder, SQLite, audio focus and atomic files, isolated from the user's library/session. */
 class PlaybackTest : InstrumentationTestCase() {
@@ -28,6 +33,7 @@ class PlaybackTest : InstrumentationTestCase() {
     private lateinit var controller: PlaybackController
     private lateinit var directory: File
     private lateinit var wav: File
+    private var foregroundActivity: MainActivity? = null
     @Volatile private var sourceFailure: Exception? = null
     @Volatile private var scanGate: java.util.concurrent.CountDownLatch? = null
     @Volatile private var scanEntered: java.util.concurrent.CountDownLatch? = null
@@ -43,6 +49,14 @@ class PlaybackTest : InstrumentationTestCase() {
     override fun setUp() {
         super.setUp()
         val target = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= 35) {
+            // The isolated test host has no foreground service. API 35 requires a foreground app for audio focus.
+            val activity = instrumentation.startActivitySync(Intent(target, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("reference_preview", true)) as MainActivity
+            foregroundActivity = activity
+            await { activity.hasWindowFocus() }
+        }
         directory = File(target.filesDir, "playback-test").apply { deleteRecursively(); mkdirs() }
         context = object : ContextWrapper(target) {
             override fun getFilesDir() = directory
@@ -125,6 +139,7 @@ class PlaybackTest : InstrumentationTestCase() {
     override fun tearDown() {
         scanGate?.countDown()
         main { controller.close() }
+        main { foregroundActivity?.finish() }
         runBlocking { library.close() }
         directory.deleteRecursively()
         context.getSharedPreferences("onboarding", 0).edit().clear().commit()
@@ -518,9 +533,11 @@ class PlaybackTest : InstrumentationTestCase() {
             controller.step(-1)
             assertTrue(controller.artworkSelection.eligibleAtMs > android.os.SystemClock.elapsedRealtime())
             val ids = library.state.value.tracks.map { it.id }
+            val revision = controller.artworkSelection.revision
             controller.selectCollection(ids, ids.last())
-            assertEquals(0L, controller.artworkSelection.eligibleAtMs)
+            assertEquals(revision, controller.artworkSelection.revision)
         }
+        await { controller.artworkSelection.eligibleAtMs == 0L && controller.playingState.value }
     }
 
     fun testArtworkTimingPreservesCauseAcrossPendingShuffleOrdering() {
@@ -676,6 +693,134 @@ class PlaybackTest : InstrumentationTestCase() {
             assertEquals(2f, controller.positionState.value, .2f)
         }
         assertEquals(1, openedAudio)
+    }
+
+    fun testCursorAdvanceDoesNotScanAllQueueOccurrences() {
+        val trackId = library.state.value.tracks.first().id
+        val occurrences = List(10_000) { QueueOccurrence(trackId, "cursor:$it") }
+        var mainThreadReads = 0
+        val entries = object : AbstractList<QueueOccurrence>() {
+            override val size = occurrences.size
+            override fun get(index: Int): QueueOccurrence {
+                if (Looper.myLooper() == Looper.getMainLooper()) mainThreadReads++
+                return occurrences[index]
+            }
+        }
+        main {
+            controller.queueState.value = TrackQueue(entries, entries.first().id)
+            mainThreadReads = 0
+
+            controller.step(1)
+
+            val queue = controller.queueState.value
+            assertEquals("cursor:1", queue.currentId)
+            assertSame(entries, queue.entries)
+            assertTrue("Cursor advance read $mainThreadReads entries on main", mainThreadReads < 32)
+        }
+    }
+
+    fun testLargeSelectionBuildsOffMainAndPreservesDuplicateOccurrences() {
+        val track = library.state.value.tracks.first()
+        val other = library.state.value.tracks.last()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val tracks = object : AbstractList<TrackMenuEntry>() {
+            override val size = 10_000
+            override fun get(index: Int): TrackMenuEntry {
+                check(Looper.myLooper() != Looper.getMainLooper())
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                return if (index == lastIndex) other else track
+            }
+        }
+        try {
+            main { controller.selectBrowserCollection(tracks, other.id, ShuffleCollection()) {} }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            main { assertTrue(controller.queueState.value.entries.isEmpty()) }
+        } finally {
+            release.countDown()
+        }
+        await { controller.playingState.value && controller.queueState.value.current?.trackId == other.id }
+        main {
+            val queue = controller.queueState.value
+            assertEquals(10_000, queue.entries.size)
+            assertEquals(10_000, queue.entries.map { it.id }.toSet().size)
+            assertEquals(9_999, queue.currentIndex)
+            assertEquals(9_999, queue.consumedIds.size)
+            assertSame(queue.originalEntries, queue.entries)
+        }
+    }
+
+    fun testPauseAndNewerSelectionsSupersedeQueuePreparation() {
+        val tracks = library.state.value.tracks
+        for (pause in listOf(true, false)) {
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val oldIds = object : AbstractList<String>() {
+                override val size = 1
+                override fun get(index: Int): String {
+                    entered.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                    return tracks.first().id
+                }
+            }
+            lateinit var oldSelection: Job
+            try {
+                main { oldSelection = controller.selectCollection(oldIds, tracks.first().id) }
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                main {
+                    if (pause) controller.pause()
+                    else {
+                        controller.shuffleState.value = true
+                        controller.selectBrowserCollection(tracks, null, ShuffleCollection()) {}
+                    }
+                }
+                if (!pause) await { controller.queueState.value.entries.size == tracks.size }
+            } finally {
+                release.countDown()
+            }
+            runBlocking { withTimeout(5_000) { oldSelection.join() } }
+            main {
+                if (pause) {
+                    assertTrue(controller.queueState.value.entries.isEmpty())
+                    assertFalse(controller.playingState.value)
+                } else {
+                    assertEquals(tracks.map { it.id }, controller.queueState.value.entries.map { it.trackId })
+                    assertTrue(controller.playingState.value)
+                    assertFalse(controller.shuffleState.value)
+                }
+            }
+        }
+    }
+
+    fun testSelectionRechecksAvailabilityBeforeReplacingTheQueue() {
+        val selected = library.state.value.tracks.first().id
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val ids = object : AbstractList<String>() {
+            override val size = 1
+            override fun get(index: Int): String {
+                entered.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                return selected
+            }
+        }
+        lateinit var request: Job
+        try {
+            main { request = controller.selectCollection(ids, selected) }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            sourceFailure = IOException("Disconnected during selection")
+            refreshAvailability(Availability.DISCONNECTED)
+        } finally {
+            release.countDown()
+        }
+        runBlocking { withTimeout(5_000) { request.join() } }
+        main {
+            assertEquals("Track unavailable", controller.notice)
+            assertTrue(controller.queueState.value.entries.isEmpty())
+            assertFalse(controller.playingState.value)
+            assertEquals(0, openedAudio)
+        }
     }
 
     fun testBrowserSelectionStartsAudioWhileShufflePreparationIsPending() {

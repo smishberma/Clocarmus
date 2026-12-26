@@ -68,7 +68,9 @@ internal class FolderTree(val entries: List<FolderEntry>) {
                 ?: a.id.compareTo(b.id)
         }
     }
-    fun queue(directory: String?, query: String = ""): List<TrackMenuEntry> = contents(directory, query)
+    fun queue(directory: String?, query: String = ""): List<TrackMenuEntry> = queue(contents(directory, query))
+
+    fun queue(contents: List<FolderEntry>): List<TrackMenuEntry> = contents
         .mapNotNull { entry -> entry.track?.copy(available = entry.track.available && accessible(entry)) }.distinctBy { it.id }
 }
 

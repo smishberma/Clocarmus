@@ -167,10 +167,12 @@ internal data class TrackQueue(
 
         fun fromTracks(ids: List<String>, selected: String?, shuffle: Boolean = false): TrackQueue {
             val entries = occurrences(ids)
-            val current = entries.firstOrNull { it.trackId == selected }
+            val index = entries.indexOfFirst { it.trackId == selected }
+            val current = entries.getOrNull(index)
             val ordered = if (shuffle && current != null) listOf(current) + entries.filterNot { it.id == current.id }.shuffled() else entries
             return TrackQueue(ordered, current?.id, originalEntries = entries,
-                consumedIds = if (shuffle) emptySet() else entries.take(entries.indexOf(current).coerceAtLeast(0)).mapTo(HashSet()) { it.id })
+                consumedIds = if (shuffle) emptySet() else entries.subList(0, index.coerceAtLeast(0)).mapTo(HashSet()) { it.id })
+                .also { it.cachedCurrentIndex = if (shuffle && current != null) 0 else index }
         }
     }
 }

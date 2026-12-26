@@ -19,11 +19,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.clocarmus.ClocarmusApplication
 import com.example.clocarmus.R
 
 @Composable
@@ -39,18 +41,21 @@ internal fun TrackCollectionsPopup(
     PlayerLabel("ADD/REMOVE TO", grid.place(378f, 330f, 400f, 55f), 40f * grid.scale,
         alignment = Alignment.CenterStart, bold = true)
     val scroll = rememberScrollState()
+    val sortedCustom = remember(library.custom) { library.sortedCustom }
+    val isFavorite = remember(library.favorites, track) { library.contains(FAVORITES, track) }
     Column(grid.place(110f, 414f, 733f, 577f).verticalScroll(scroll)) {
-        CollectionMembershipRow(grid, "Favorites", library.contains(FAVORITES, track), true) { onToggle(FAVORITES) }
+        CollectionMembershipRow(grid, "Favorites", isFavorite, true) { onToggle(FAVORITES) }
         Spacer(Modifier.height((41f * grid.scale).dp))
         Box(Modifier.fillMaxWidth().height((3f * grid.scale).dp).background(Color.White))
         Spacer(Modifier.height((49f * grid.scale).dp))
-        if (library.custom.isEmpty()) {
+        if (sortedCustom.isEmpty()) {
             PlayerLabel("No custom playlists", Modifier.fillMaxWidth().offset(x = (20f * grid.scale).dp).height((340f * grid.scale).dp),
                 46f * grid.scale, bold = true, color = Color(0xffb3b3b3))
         } else {
-            library.sortedCustom.forEach { playlist ->
+            sortedCustom.forEach { playlist ->
                 key(playlist.id) {
-                    CollectionMembershipRow(grid, playlist.name, library.contains(playlist.id, track), false) { onToggle(playlist.id) }
+                    val isMember = remember(playlist.tracks, track) { track in playlist.tracks }
+                    CollectionMembershipRow(grid, playlist.name, isMember, false) { onToggle(playlist.id) }
                 }
             }
             Spacer(Modifier.height((38f * grid.scale).dp))
@@ -82,7 +87,17 @@ internal fun GradientPanelBackground(
     modifier: Modifier, contentScale: ContentScale = ContentScale.FillBounds,
     alignment: Alignment = Alignment.Center
 ) {
-    Image(painterResource(R.drawable.collections_panel), null, modifier, alignment = alignment, contentScale = contentScale)
+    val application = LocalContext.current.applicationContext as ClocarmusApplication
+    val artwork by application.gradientPanelArtwork.collectAsState()
+    val bitmap = artwork
+    val surface = if (bitmap == null) Modifier.background(Color(0xff333333), RoundedCornerShape(percent = 10))
+        else Modifier
+    // Keep the touch target mounted while the background changes.
+    Box(modifier.then(surface)) {
+        if (bitmap != null) {
+            Image(bitmap, null, Modifier.matchParentSize(), alignment = alignment, contentScale = contentScale)
+        }
+    }
 }
 
 @Composable

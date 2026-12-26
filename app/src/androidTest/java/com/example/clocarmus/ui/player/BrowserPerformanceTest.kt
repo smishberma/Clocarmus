@@ -3,6 +3,7 @@ package com.example.clocarmus.ui.player
 import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
+import android.os.Looper
 import android.test.InstrumentationTestCase
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -16,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import com.example.clocarmus.MainActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -24,6 +27,105 @@ import kotlinx.coroutines.withContext
 /** A large, generated fixture exercises the real shared browser without library or preference writes. */
 @Suppress("DEPRECATION")
 class BrowserPerformanceTest : InstrumentationTestCase() {
+    fun testCollectionRowsReuseMembershipAndReflectToggles() {
+        val activity = startPlayer()
+        val target = "test-track"
+        val membershipChecks = AtomicInteger()
+        val countedTracks = object : AbstractList<String>() {
+            override val size = 1
+            override fun get(index: Int) = target
+            override fun contains(element: String): Boolean {
+                membershipChecks.incrementAndGet()
+                return element == target
+            }
+        }
+        val library = mutableStateOf(PlaylistLibrary(custom = listOf(
+            SavedPlaylist("z", "Zebra", countedTracks), SavedPlaylist("a", "Alpha")
+        )))
+        fun checkbox(label: String): AccessibilityNodeInfo {
+            var node = awaitNode(label)
+            while (!node.isCheckable && node.parent != null) node = node.parent
+            assertTrue(node.isCheckable)
+            return node
+        }
+        fun awaitChecked(label: String) {
+            val deadline = SystemClock.uptimeMillis() + 5_000L
+            while (SystemClock.uptimeMillis() < deadline) {
+                val node = checkbox(label)
+                if (node.refresh() && node.isChecked) return
+                SystemClock.sleep(50)
+            }
+            fail("$label did not become checked")
+        }
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        TrackCollectionsPopup(PlayerGrid(maxWidth.value, maxHeight.value), library.value, target,
+                            { id -> library.value = library.value.toggleMembership(id, target, 1L) }, {}, {})
+                    }
+                }
+            }
+            val alpha = checkbox("Alpha")
+            val zebra = checkbox("Zebra")
+            assertFalse(alpha.isChecked)
+            assertTrue(zebra.isChecked)
+            assertTrue(Rect().also(alpha::getBoundsInScreen).top < Rect().also(zebra::getBoundsInScreen).top)
+            assertEquals(1, membershipChecks.get())
+
+            instrumentation.runOnMainSync {
+                library.value = library.value.copy(played = listOf(TimedTrack(target, 1L)))
+            }
+            instrumentation.waitForIdleSync()
+            assertEquals(1, membershipChecks.get())
+
+            click("Alpha")
+            awaitChecked("Alpha")
+            assertTrue(checkbox("Zebra").isChecked)
+            assertEquals(1, membershipChecks.get())
+            click("Favorites")
+            awaitChecked("Favorites")
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testSupersededBrowserSearchCannotReplaceNewerResults() {
+        val activity = startPlayer()
+        val query = mutableStateOf("old")
+        val oldStarted = CountDownLatch(1)
+        val releaseOld = CountDownLatch(1)
+        val oldFinished = CountDownLatch(1)
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    val requested = query.value
+                    val results = rememberBrowserResults(query = requested) {
+                        val onMainThread = Looper.myLooper() == Looper.getMainLooper()
+                        if (requested == "old") {
+                            oldStarted.countDown()
+                            releaseOld.await(5, TimeUnit.SECONDS)
+                            oldFinished.countDown()
+                        }
+                        if (onMainThread) "Search ran on main" else "Results for $requested"
+                    }
+                    results?.let { androidx.compose.material3.Text(it.content) }
+                }
+            }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync { query.value = "new" }
+            awaitNode("Results for new")
+            releaseOld.countDown()
+            assertTrue(oldFinished.await(5, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            awaitNode("Results for new")
+            assertNull(find("Results for old"))
+        } finally {
+            releaseOld.countDown()
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     fun testLargeBrowserOnlyBuildsNearbyRowsAndScrollbarRetainsActions() {
         val activity = startPlayer()
         awaitNode("Menu")
@@ -52,8 +154,10 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             await { scroll.layoutInfo.visibleItemsInfo.isNotEmpty() }
             awaitNode("Shuffle all")
             assertTrue("Opening 10,000 tracks must not build every row: ${reads.get()}", reads.get() < 300)
+            val rail = Rect().also { awaitNode("tracks scrollbar").getBoundsInScreen(it) }
             tapRail(bottom = true)
             await { !scroll.canScrollForward && scroll.layoutInfo.visibleItemsInfo.any { it.index == 10_000 } }
+            assertEquals(rail, Rect().also { awaitNode("tracks scrollbar").getBoundsInScreen(it) })
             assertNull(find("Shuffle all"))
             assertTrue("Jumping to the end must not build intermediate rows: ${reads.get()}", reads.get() < 1_000)
             val last = clickable(awaitNode("Track 09999"))
@@ -66,6 +170,12 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             awaitNode("Shuffle all")
             runBlocking { withContext(Dispatchers.Main) { scroll.scrollToItem(5_000, 12) } }
             await { scroll.firstVisibleItemIndex == 5_000 }
+            // External scrolling moves the graphics layer without recomposing the rail.
+            // Accessibility must still report the live position on the fixed touch target.
+            instrumentation.waitForIdleSync()
+            val middle = awaitNode("tracks scrollbar")
+            assertEquals(rail, Rect().also { middle.getBoundsInScreen(it) })
+            assertEquals(0.5f, middle.rangeInfo.current, 0.001f)
             instrumentation.runOnMainSync { selected.value = "track:5001" }
             await { scroll.firstVisibleItemIndex == 5_000 && scroll.firstVisibleItemScrollOffset == 12 }
         } finally {
@@ -320,6 +430,37 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             awaitNode("MIX")
             awaitNode("10-song.mp3")
             assertNull(find("Cancel search"))
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testGenreAlbumNavigationRestoresSearchAndOpensFullAlbum() {
+        val activity = startPlayer()
+        try {
+            click("Menu")
+            click("Genres")
+            search("genres", "Alternative")
+            click("Alternative Rock")
+            click("Albums")
+            search("albums", "Saffron")
+            click("Saffron")
+            click("Album Tracks")
+            // Pebble qualifies this album. Asphalt belongs to a different genre.
+            awaitNode("01 - Pebble")
+            awaitNode("02 - Asphalt")
+            click("Back")
+            awaitNode("Play album")
+            click("Back")
+            awaitNode("Saffron")
+            awaitNode("Cancel search")
+            assertNull(find("Quartz"))
+            click("Back")
+            awaitNode("Search genre tracks")
+            click("Back")
+            awaitNode("Alternative Rock")
+            awaitNode("Cancel search")
+            assertNull(find("Acoustic"))
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

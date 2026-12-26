@@ -150,7 +150,9 @@ reference width. Inkscape preserves the elliptical highlight, and the smaller
 export reduces decoded memory. Track Options and the drawer's
 app-options popup crop the gradient to their original rounded outlines. The drawer
 search panel fits the artwork to its current bounds as the keyboard opens or closes. The
-other redesigned assets import as vectors.
+first panel decodes the bitmap in the background and shows a solid surface until
+it is ready. The app reuses the decoded bitmap across panel openings. The other
+redesigned assets import as vectors.
 Use `scripts/compare-main-player.py --screen collections-custom --install`
 to compare against the [redesign mockup](screens/track-collections/re-design/track-collections-redesign.png).
 

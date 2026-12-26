@@ -32,20 +32,18 @@ internal fun GenreHeading(grid: PlayerGrid, name: String, subtitle: String? = nu
 
 @Composable
 internal fun GenresPane(
-    grid: PlayerGrid, destination: BrowserDestination, preview: String?,
+    grid: PlayerGrid, groups: BrowserGroups, destination: BrowserDestination, preview: String?,
     selectedTrackId: String?, playing: Boolean, inactivity: BrowsingReturnInactivity,
     onSearchVisibilityChanged: (Boolean) -> Unit, onBack: () -> Unit,
     onNavigate: (BrowserDestination) -> Unit,
     onSelectTrack: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit, onPlayAll: (List<TrackMenuEntry>, ShuffleCollection) -> Unit
 ) {
-    val libraryTracks = LocalLibraryTracks.current
-    val genres = remember(libraryTracks) { groupGenres(libraryTracks) }
-    val genre = genres.firstOrNull { it.key == destination.genre }
-    val name = genre?.name ?: "Unknown genre"
+    val result = rememberGroupedPage(groups, destination, preview) ?: return PlayerBackButton(grid, onBack)
+    val name = result.genreName
     val page = destination.page
     if (page == "genre-options") {
         // Reuse the established options geometry and supplied play/back assets.
-        ArtistDetailPane(grid, name, onBack, { onPlayAll(genre?.tracks.orEmpty(), ShuffleCollection(kind = "genre", genre = destination.genre)) },
+        ArtistDetailPane(grid, name, onBack, { onPlayAll(result.tracks, ShuffleCollection(kind = "genre", genre = destination.genre)) },
             { onNavigate(destination.copy(page = "genre-tracks")) },
             { onNavigate(destination.copy(page = "genre-albums")) },
             genre = true, onArtists = { onNavigate(destination.copy(page = "genre-artists")) },
@@ -59,28 +57,28 @@ internal fun GenresPane(
     }) }
     val scroll = rememberLazyListState()
     ObserveBrowserScroll(scroll, inactivity)
-    var previousQuery by rememberSaveable { mutableStateOf(query) }
-    LaunchedEffect(query) { if (previousQuery != query) scroll.scrollToItem(0); previousQuery = query }
-    val tracks = (if (preview == "genre-tracks") genreReferenceTracks else genre?.tracks.orEmpty())
-        .filter { it.title.contains(query, true) }
-    val artists = groupArtists(genre?.tracks.orEmpty())
-    val albums = remember(libraryTracks, genre) { genreAlbums(libraryTracks, genre?.tracks.orEmpty()) }
-    val rows = when (page) {
-        "genre-list" -> if (preview == "genres") listOf("Acoustic" to 4, "African" to 6, "Alternative Rock" to 9,
-            "Classical" to 4, "Folk" to 2).map { (title, count) -> BrowserRow(genreKey(title), title, "$count Tracks") }
-            else genres.map { BrowserRow(it.key, it.name, "${it.tracks.size} ${if (it.tracks.size == 1) "Track" else "Tracks"}") }
-        "genre-artists" -> if (preview == "genre-artists") listOf("Pebble" to 1, "Quartz" to 1, "Ripple" to 1,
-            "Saffron" to 2, "Summit" to 3).map { (title, count) -> BrowserRow(title, title, albumCountLabel(count)) }
-            else artists.map { BrowserRow(it.name, it.name, albumCountLabel(it.distinctAlbumCount)) }
-        "genre-albums" -> remember(preview, albums) {
-            val displayedAlbums = if (preview == "genre-albums") groupAlbums(demoAlbumTracks)
-                .filter { it.identity.title in listOf("Pebble", "Quartz", "Ripple", "Saffron", "Summit") }
-            else albums
-            displayedAlbums.map { BrowserRow(it.identity.key, it.identity.title, it.subtitle) }
+    val results = rememberBrowserResults(result, preview, page, query = query) {
+        val source = when {
+            preview == "genre-tracks" && page == "genre-tracks" -> GroupedPage(tracks = genreReferenceTracks)
+            preview == "genres" && page == "genre-list" -> GroupedPage(rows = listOf(
+                "Acoustic" to 4, "African" to 6, "Alternative Rock" to 9, "Classical" to 4, "Folk" to 2
+            ).map { (title, count) -> BrowserRow(genreKey(title), title, "$count Tracks") })
+            preview == "genre-artists" && page == "genre-artists" -> GroupedPage(rows = listOf(
+                "Pebble" to 1, "Quartz" to 1, "Ripple" to 1, "Saffron" to 2, "Summit" to 3
+            ).map { (title, count) -> BrowserRow(title, title, albumCountLabel(count)) })
+            else -> result
         }
-        else -> tracks.map { BrowserRow(it.id, it.title, "${it.artist} - ${it.album}") }
-    }.filter { it.title.contains(query, true) }
-    BrowserPane(grid, rows, if (page == "genre-tracks") selectedTrackId else selected, playing,
+        source.search(query, trackRows = page == "genre-tracks")
+    }
+    ResetScrollForBrowserQuery(scroll, query, results?.query)
+    val displayed = results?.content
+    val searchName = when (page) {
+        "genre-list" -> "genres"
+        "genre-artists" -> "artists"
+        "genre-albums" -> "albums"
+        else -> "tracks"
+    }
+    BrowserPane(grid, displayed?.rows.orEmpty(), if (page == "genre-tracks") selectedTrackId else selected, playing,
         scroll, query, { query = it }, onSearchVisibilityChanged, { inactivity.cancel() }, onBack,
         onSelect = { id ->
             when (page) {
@@ -88,17 +86,19 @@ internal fun GenresPane(
                 "genre-artists" -> { selected = id; onNavigate(BrowserDestination("detail", artist = id, genre = destination.genre)) }
                 "genre-albums" -> {
                     selected = id
-                    albums.firstOrNull { it.identity.key == id }?.let {
-                        onNavigate(BrowserDestination("album-options", album = it.identity))
+                    displayed?.albums?.get(id)?.let {
+                        onNavigate(BrowserDestination("album-options", album = it))
                     }
                 }
-                else -> onSelectTrack(id, tracks, ShuffleCollection(kind = "genre", genre = destination.genre, query = query))
+                else -> if (results != null) onSelectTrack(id, results.content.tracks,
+                    ShuffleCollection(kind = "genre", genre = destination.genre, query = results.query))
             }
         }, heading = "GENRES", icon = R.drawable.menu_genres,
-        searchName = when (page) { "genre-list" -> "genres"; "genre-artists" -> "artists"; "genre-albums" -> "albums"; else -> "tracks" },
+        searchName = searchName,
         trackRows = page == "genre-tracks", showPlayback = page == "genre-tracks", showHeading = false, searchInitiallyOpen = destination.search,
         listTop = when (page) { "genre-tracks" -> 282f; "genre-artists" -> 301f; "genre-albums" -> 295f; else -> 293f },
-        cancelSearchTop = if (page == "genre-list") 244f else 296f)
+        cancelSearchTop = if (page == "genre-list") 244f else 296f,
+        emptyMessage = if (results?.query == query) "No matching $searchName" else "")
     GenreHeading(grid, if (page == "genre-list") "GENRES" else name,
         when (page) { "genre-artists" -> "ARTISTS"; "genre-albums" -> "ALBUMS"; "genre-tracks" -> "TRACKS"; else -> null })
 }

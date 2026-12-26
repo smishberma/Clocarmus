@@ -2,6 +2,8 @@ package com.example.clocarmus
 
 import android.app.Application
 import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.asImageBitmap
 import com.example.clocarmus.ui.player.PlaylistLibrary
 import com.example.clocarmus.ui.player.loadPlaylists
 import com.example.clocarmus.ui.startup.OnboardingState
@@ -10,6 +12,9 @@ import com.example.clocarmus.ui.startup.StartupSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
 
 class ClocarmusApplication : Application() {
     private val playbackDelegate = lazy { com.example.clocarmus.playback.PlaybackController(this) }
@@ -17,6 +22,12 @@ class ClocarmusApplication : Application() {
     internal fun existingPlayback() = if (playbackDelegate.isInitialized()) playback else null
 
     internal val library by lazy { com.example.clocarmus.library.LocalLibrary(this) }
+
+    // The first panel starts the decode. The process keeps one copy for all later panels.
+    internal val gradientPanelArtwork by lazy {
+        flow { emit(BitmapFactory.decodeResource(resources, R.drawable.collections_panel)?.asImageBitmap()) }
+            .stateIn(CoroutineScope(Dispatchers.IO), SharingStarted.Lazily, null)
+    }
 
     internal lateinit var startup: StartupSession<PlaylistLibrary>
         private set

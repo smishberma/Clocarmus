@@ -32,6 +32,24 @@ without composing intermediate rows. Scrollbars show a white pill only when
 content overflows, including while idle. The pill covers the visible fraction of
 the content, with an 88-unit minimum and room to travel to either end. Track Info
 and Add to Playlists share the same pill and scroll with swipes on their content.
+The pill moves in a graphics layer while the touch and accessibility bounds stay
+fixed. Repeated pointer movements that map to the same pixel do not request
+another scroll. The floating indicator follows the pill during placement and
+updates its text when the initial changes.
+Genres, Albums and Artists prepare their grouped results on `Dispatchers.Default`.
+The player shares lazy genre and album indexes across these destinations until
+the library tracks change. A genre with no matches skips album grouping. Artist
+album rows retain their album identities so a tap can open the full album
+without regrouping tracks. A library refresh keeps the current list mounted
+until the replacement is ready, preserving the query and scroll position.
+Genre counts and album summaries use membership directly. Track ordering is
+calculated on demand and reused for the current library. Shuffle membership
+resolution for a single genre scans only for that genre's matches.
+Album, artist, genre, year and folder searches filter and build rows on
+`Dispatchers.Default`. Playlist track rows are prepared there too. The displayed
+rows and their playback query are published together. A new search resets the
+scroll position when its results arrive, and a superseded search cannot replace
+newer results. Folder playback uses the file order from the displayed result.
 All Tracks sorts and filters on Default when
 the library or query changes, retaining the query with its displayed results for
 playback scope. Transport and navigation recompositions reuse those results.

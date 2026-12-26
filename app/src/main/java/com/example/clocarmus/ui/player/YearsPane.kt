@@ -16,28 +16,29 @@ internal fun YearsPane(
     onSelectTrack: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit
 ) {
     val library = LocalLibraryTracks.current
-    val years = remember(library) { groupYears(library) }
     val tracksPage = destination.page == "year-tracks"
     var query by rememberSaveable { mutableStateOf("") }
     var selectedYear by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = rememberLazyListState()
     ObserveBrowserScroll(scroll, inactivity)
-    var previousQuery by rememberSaveable { mutableStateOf(query) }
-    LaunchedEffect(query) {
-        if (previousQuery != query) scroll.scrollToItem(0)
-        previousQuery = query
+    val page = rememberBrowserResults(library, destination, query = "") {
+        if (tracksPage) GroupedPage(tracks = yearCollection(library, destination.year))
+        else GroupedPage(rows = groupYears(library).map {
+            val count = it.tracks.size
+            BrowserRow(it.name, it.name, "$count ${if (count == 1) "Track" else "Tracks"}")
+        })
+    }?.content
+    val results = if (page == null) null else rememberBrowserResults(page, tracksPage, query = query) {
+        page.search(query, trackRows = tracksPage)
     }
-    val members = remember(library, destination.year) { yearCollection(library, destination.year) }
-    val tracks = remember(members, query) { members.filter { it.title.contains(query, true) } }
-    val rows = if (tracksPage) tracks.map { BrowserRow(it.id, it.title, "${it.artist} - ${it.album}") }
-        else years.filter { it.name.contains(query, true) }.map {
-            BrowserRow(it.name, it.name, "${it.tracks.size} ${if (it.tracks.size == 1) "Track" else "Tracks"}")
-        }
-    BrowserPane(grid, rows, if (tracksPage) selectedTrackId else selectedYear, playing,
+    ResetScrollForBrowserQuery(scroll, query, results?.query)
+    BrowserPane(grid, results?.content?.rows.orEmpty(), if (tracksPage) selectedTrackId else selectedYear, playing,
         scroll, query, { query = it }, onSearchVisibilityChanged, { inactivity.cancel() }, onBack,
         onSelect = { id ->
-            if (tracksPage) onSelectTrack(id, tracks, ShuffleCollection(kind = "year", year = destination.year, query = query))
-            else {
+            if (tracksPage) {
+                if (results != null) onSelectTrack(id, results.content.tracks,
+                    ShuffleCollection(kind = "year", year = destination.year, query = results.query))
+            } else {
                 selectedYear = id
                 onNavigate(BrowserDestination("year-tracks", year = id))
             }
@@ -47,5 +48,9 @@ internal fun YearsPane(
         searchName = if (tracksPage) "tracks" else "years",
         trackRows = tracksPage, showPlayback = tracksPage,
         showAlphabetIndicator = false,
-        emptyMessage = if (tracksPage) "No tracks found" else "No years found")
+        emptyMessage = when {
+            results?.query != query -> ""
+            tracksPage -> "No tracks found"
+            else -> "No years found"
+        })
 }

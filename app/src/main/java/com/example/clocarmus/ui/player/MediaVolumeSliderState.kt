@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -25,9 +26,17 @@ import kotlinx.coroutines.launch
 internal fun rememberMediaVolumeSlider(referencePreview: Boolean): MediaVolumeSliderState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
-    val slider = remember(audio, scope, referencePreview) {
-        MediaVolumeSliderState(audio, scope, referencePreview)
+    val volume = remember(context) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        object : MediaStreamVolume {
+            override fun maximum() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            override fun level() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            override fun isMuted() = audio.isStreamMute(AudioManager.STREAM_MUSIC)
+            override fun setLevel(level: Int) = audio.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0)
+        }
+    }
+    val slider = remember(volume, scope, referencePreview) {
+        MediaVolumeSliderState(volume, scope, referencePreview)
     }
 
     if (referencePreview) return slider
@@ -36,7 +45,7 @@ internal fun rememberMediaVolumeSlider(referencePreview: Boolean): MediaVolumeSl
             override fun onReceive(context: Context, intent: Intent) {
                 // Android can announce the same adjustment for several aliased streams.
                 val stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_MUSIC)
-                if (stream == AudioManager.STREAM_MUSIC) slider.sync()
+                if (stream == AudioManager.STREAM_MUSIC) slider.requestSync()
             }
         }
         val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION").apply {
@@ -51,30 +60,49 @@ internal fun rememberMediaVolumeSlider(referencePreview: Boolean): MediaVolumeSl
             if (registered) {
                 registered = false
                 context.unregisterReceiver(receiver)
-                slider.cancelAnimation()
+                slider.stop()
             }
         }
     }
     return slider
 }
 
+internal interface MediaStreamVolume {
+    fun maximum(): Int
+    fun level(): Int
+    fun isMuted(): Boolean
+    fun setLevel(level: Int)
+}
+
 internal class MediaVolumeSliderState(
-    private val audio: AudioManager,
+    private val volume: MediaStreamVolume,
     private val scope: CoroutineScope,
     referencePreview: Boolean
 ) {
-    private val stream = AudioManager.STREAM_MUSIC
-    private val maxLevel = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
+    private val maxLevel = volume.maximum().coerceAtLeast(1)
     private var lastLevel: Int? = null
     private var animation: Job? = null
+    private var pendingSync: Job? = null
     var value by mutableFloatStateOf(if (referencePreview) .62f else 0f)
         private set
     var isMuted by mutableStateOf(false)
         private set
 
+    fun requestSync() {
+        if (pendingSync?.isActive == true) return
+        pendingSync = scope.launch {
+            withFrameNanos { }
+            sync()
+        }
+    }
+
     fun sync(animateChange: Boolean = true) {
-        val level = audio.getStreamVolume(stream)
-        isMuted = level == 0 || audio.isStreamMute(stream)
+        val level = volume.level()
+        isMuted = level == 0 || volume.isMuted()
+        applyLevel(level, animateChange)
+    }
+
+    private fun applyLevel(level: Int, animateChange: Boolean) {
         if (animateChange && level == lastLevel) return
         lastLevel = level
         cancelAnimation()
@@ -97,11 +125,22 @@ internal class MediaVolumeSliderState(
             value = level.toFloat() / maxLevel
             return
         }
-        audio.setStreamVolume(stream, level, 0)
-        sync(animateChange = false)
+        volume.setLevel(level)
+        // Use the applied level immediately, including any platform volume limit.
+        // Reconcile explicit mute with the coalesced broadcast refresh.
+        val applied = volume.level()
+        isMuted = applied == 0
+        applyLevel(applied, animateChange = false)
+        requestSync()
     }
 
-    fun cancelAnimation() {
+    fun stop() {
+        pendingSync?.cancel()
+        pendingSync = null
+        cancelAnimation()
+    }
+
+    private fun cancelAnimation() {
         animation?.cancel()
         animation = null
     }

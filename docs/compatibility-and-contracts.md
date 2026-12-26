@@ -205,13 +205,27 @@ Implementation started 2026-11-12. This is the first real-audio slice of Phase 4
 The player and queue rows use the library's track ID index. Each queue snapshot
 caches its current occurrence index in memory. Legacy Java-serialized sessions
 and playback checkpoints still restore the cursor from its occurrence ID.
+Cursor changes that reuse the occurrence list skip the queue replacement scan.
+
+Selecting a track or using Play All prepares the displayed collection and its
+queue occurrences on a worker. The playback owner checks the latest library
+inputs before replacing the live queue. A newer selection, a transport action,
+or a queue edit can cancel preparation. Playback can continue during preparation.
 
 Playback uses the shared track index to skip scan progress and unrelated
 playlist updates. Folder collections also watch the folder tree, and playlist
 collections watch the active playlist's ordered membership inputs. Track
 availability and the active folder filter still affect the live queue.
 Favorites membership checks use the saved membership directly. The Favorites
-browser sorts by timestamp when its Favorites list changes.
+browser sorts by timestamp when its Favorites list changes. The playlist browser
+shares its custom playlist order between rows and scrollbar titles. Add to
+Playlists remembers membership per row until the target track or that list's
+membership changes.
+
+The media-volume slider reads back the applied level immediately. While the
+activity is started, the slider coalesces volume, mute, and route notifications
+into one refresh per frame. Stopping the activity cancels pending refreshes
+and animation.
 
 The non-exported `PlaybackService` hosts a platform `MediaSession` and MediaStyle notification. Explicit playback promotes it to a `mediaPlayback` foreground service before requesting focus. It is not stopped by task removal. Pausing relinquishes foreground status and focus; the paused session can reconnect while its process survives. Process death is not service survival: `START_NOT_STICKY` avoids synthesizing a Play command, and a new controller restores paused. The service and UI use the same controller for transport. No dependency, SDK, application identity, or library-database schema change was needed.
 

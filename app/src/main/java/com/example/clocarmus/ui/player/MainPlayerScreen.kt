@@ -347,11 +347,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         }
         filteredResults
     }
-    val visibleTracks = remember(trackResults, librarySnapshot.filteredOutIds) {
-        val tracks = trackResults?.tracks.orEmpty()
-        val excludedIds = librarySnapshot.filteredOutIds
-        if (excludedIds.isEmpty()) tracks else tracks.filterNot { it.id in excludedIds }
-    }
+    // Both the published library track list and the preview source already exclude filtered tracks.
+    val visibleTracks = trackResults?.takeIf { it.isFrom(trackSource) }?.tracks.orEmpty()
     var previousTrackQuery by rememberSaveable { mutableStateOf(trackQuery) }
     LaunchedEffect(trackResults?.query) {
         val completedQuery = trackResults?.query ?: return@LaunchedEffect
@@ -509,16 +506,22 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     }
     BackHandler(enabled = filterOpen || (browsingOpen && optionsTarget == null && infoRequest == null), onBack = goBack)
     val selectTrack: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit = { id, tracks, source ->
-        val playable = playableTrack(tracks, id)
-        if (playable != null) {
-            if (!fixture) playback!!.selectCollection(tracks.map { it.id }, playable.id, source)
-            else {
+        if (!fixture) {
+            val selectedStack = browserStack
+            val selectingFromTracks = tracksOpen
+            playback!!.selectBrowserCollection(tracks, id, source) {
+                if (browserStack === selectedStack && tracksOpen == selectingFromTracks) browsingReturn.trackSelected()
+            }
+        } else {
+            val playable = playableTrack(tracks, id)
+            if (playable != null) {
                 queue = TrackQueue.fromTracks(tracks.map { it.id }, playable.id, shuffle)
                 position = 0f
                 playing = true
-            }
-            recordDemoStart(playable); browsingReturn.trackSelected()
-        } else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
+                recordDemoStart(playable)
+                browsingReturn.trackSelected()
+            } else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
+        }
     }
 
     val sliderPointers = remember { SliderPointers() }
@@ -570,9 +573,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val settingsShortcut = remember { SettingsShortcut(settingsPreview == "settings-shortcut") }
     var appearanceDropdown by remember { mutableStateOf<AppearanceDropdown?>(null) }
     val appearanceDropdownHost = remember { { next: AppearanceDropdown? -> appearanceDropdown = next } }
+    val browserTracks = if (fixture) demoBrowserTracks else playlistTracks
+    val groups = remember(browserTracks) { BrowserGroups(browserTracks) }
     CompositionLocalProvider(LocalTrackOptions provides trackOptionsEntry, LocalPlayerHome provides homeNavigation,
         LocalAppearanceDropdownHost provides appearanceDropdownHost,
-        LocalLibraryTracks provides if (fixture) demoBrowserTracks else playlistTracks) {
+        LocalLibraryTracks provides browserTracks) {
         Box(Modifier.fillMaxSize().background(
             if (settings.backgroundType == BackgroundType.ALBUM_ART) settings.solidBackground.color else settings.background.color
         ).onGloballyPositioned { settingsShortcut.root = it }
@@ -626,20 +631,29 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     val destination = displayed.browser!!
                                     artistStates.SaveableStateProvider(destination.copy(search = false)) {
                                         val playCollection: (List<TrackMenuEntry>, ShuffleCollection) -> Unit = { tracks, source ->
-                                            shuffle = false
-                                            val first = tracks.firstOrNull { it.available }
-                                            if (!fixture && first != null) playback!!.selectCollection(tracks.map { it.id }, first.id, source)
-                                            else {
-                                                queue = TrackQueue.fromTracks(tracks.map { it.id }, first?.id)
-                                                playing = first != null
-                                                position = 0f
-                                            }
-                                            if (first != null) {
-                                                recordDemoStart(first)
+                                            val finishPlayingCollection = {
                                                 browsingReturn.cancel()
                                                 browserStack = arrayListOf()
                                                 tracksOpen = false
                                                 menuOpen = false
+                                            }
+                                            if (!fixture) {
+                                                val selectedStack = browserStack
+                                                playback!!.selectBrowserCollection(tracks, null, source) {
+                                                    if (browserStack === selectedStack && optionsTarget == null &&
+                                                        infoRequest == null && !queueOpen && !drawerOpen
+                                                    ) finishPlayingCollection()
+                                                }
+                                            } else {
+                                                shuffle = false
+                                                val first = tracks.firstOrNull { it.available }
+                                                queue = TrackQueue.fromTracks(tracks.map { it.id }, first?.id)
+                                                playing = first != null
+                                                position = 0f
+                                                if (first != null) {
+                                                    recordDemoStart(first)
+                                                    finishPlayingCollection()
+                                                }
                                             }
                                         }
                                         if (destination.page == "settings") {
@@ -671,10 +685,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                             YearsPane(grid, destination, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack, navigate, selectTrack)
                                         } else if (destination.page.startsWith("genre-")) {
-                                            GenresPane(grid, destination, genresPreview, selectedTrackId, playing, browsingReturn,
+                                            GenresPane(grid, groups, destination, genresPreview, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack, navigate, selectTrack, playCollection)
                                         } else if (destination.page.startsWith("playlist-")) {
-                                            PlaylistsPane(grid, destination.playlistId, playlistLibrary, playlistTracks, selectedTrackId, playing,
+                                            PlaylistsPane(grid, destination.playlistId, playlistLibrary, tracksById, selectedTrackId, playing,
                                                 browsingReturn, updatePlaylists,
                                                 { playlist, id, target ->
                                                     editPlaylists { it.movePlaylistTrack(playlist, id, target) }
@@ -682,14 +696,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                                 { navigate(BrowserDestination("playlist-detail", playlistId = it)) }, selectTrack,
                                                 reportEditing)
                                         } else if (destination.page.startsWith("album-")) {
-                                            AlbumsPane(grid, destination, albumsPreview, selectedTrackId, playing, browsingReturn,
+                                            AlbumsPane(grid, groups, destination, albumsPreview, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack, navigate, selectTrack, playCollection)
                                         } else {
-                                            ArtistsPane(grid, destination.page, destination.artist, artistsPreview, selectedTrackId, playing,
+                                            ArtistsPane(grid, groups, destination, artistsPreview, selectedTrackId, playing,
                                                 browsingReturn, onSearchVisibilityChanged = reportSearch, onBack = goBack,
                                                 onArtist = { navigate(BrowserDestination("detail", artist = it, genre = destination.genre)) },
                                                 onPage = { navigate(destination.copy(page = it)) },
-                                                onSelectTrack = selectTrack, onPlayAll = playCollection, scope = destination.scope, genre = destination.genre,
+                                                onSelectTrack = selectTrack, onPlayAll = playCollection,
                                                 onAlbum = { navigate(BrowserDestination("album-options", album = it)) })
                                         }
                                     }
@@ -825,10 +839,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             if (displayed.root == PlayerPaneRoot.COLLECTIONS) {
                                 TrackCollectionsPopup(grid, playlistLibrary, displayed.collectionTrack!!,
                                     onToggle = { id ->
-                                        if (playlistTracks.any { it.id == displayed.collectionTrack }) updatePlaylists(playlistLibrary.toggleMembership(id, displayed.collectionTrack, System.currentTimeMillis()))
+                                        if (displayed.collectionTrack in tracksById) updatePlaylists(playlistLibrary.toggleMembership(id, displayed.collectionTrack, System.currentTimeMillis()))
                                         else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                     }, onCreate = {
-                                        if (playlistTracks.any { it.id == displayed.collectionTrack }) { collectionDraft = ""; collectionNaming = true }
+                                        if (displayed.collectionTrack in tracksById) { collectionDraft = ""; collectionNaming = true }
                                         else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                     }, onClose = closeCollections)
                             }
@@ -887,10 +901,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                         if (overlay?.collections == true) {
                             TrackCollectionsPopup(grid, playlistLibrary, overlay.trackId,
                                 onToggle = { id ->
-                                    if (playlistTracks.any { it.id == overlay.trackId }) updatePlaylists(playlistLibrary.toggleMembership(id, overlay.trackId, System.currentTimeMillis()))
+                                    if (overlay.trackId in tracksById) updatePlaylists(playlistLibrary.toggleMembership(id, overlay.trackId, System.currentTimeMillis()))
                                     else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                 }, onCreate = {
-                                    if (playlistTracks.any { it.id == overlay.trackId }) { collectionDraft = ""; collectionNaming = true }
+                                    if (overlay.trackId in tracksById) { collectionDraft = ""; collectionNaming = true }
                                     else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                 }, onClose = closeCollections)
                         }

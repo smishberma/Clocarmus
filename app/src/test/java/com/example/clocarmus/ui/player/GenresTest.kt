@@ -12,13 +12,27 @@ class GenresTest {
         val tracks = listOf(track("1", " Rock ", "rock", "Folk"), track("2", "ROCK"),
             track("3", "Pop/Rock"), track("4"), track("5", "  "),
             track("copy", "Rock").copy(available = false))
-        val genres = groupGenres(tracks + tracks.first())
+        val genres = orderGenres(indexGenres(tracks + tracks.first()).values)
         assertEquals(listOf("Folk", "Pop/Rock", "Rock", "Unknown genre"), genres.map { it.name })
         assertEquals(listOf("1", "2", "copy"), genreCollection(tracks, " ROCK ").map { it.id })
         assertEquals(2, genres.first { it.key == "unknown genre" }.tracks.size)
         assertEquals(1, genres.first { it.key == "pop/rock" }.tracks.size)
         assertFalse(genreCollection(tracks, "Rock").last().available)
         assertTrue(genreCollection(tracks, "missing").isEmpty())
+    }
+
+    @Test fun resolvingOneGenreMatchesTheBrowserIndexForDuplicateAndMissingTags() {
+        val library = listOf(
+            track("same", "Jazz"),
+            track("same", "Rock", " rock "),
+            track("same", "Rock").copy(title = "Duplicate"),
+            track("missing"),
+            track("blank", " ")
+        )
+        val index = indexGenres(library)
+        for ((key, entry) in index) assertEquals(entry.tracks, genreCollection(library, key))
+        assertEquals(listOf("same"), genreCollection(library, " ROck ").map { it.id })
+        assertSame(library, genreCollection(library, null))
     }
 
     @Test fun matchingUsesStableLocale() {
@@ -34,7 +48,7 @@ class GenresTest {
             .copy(albumArtist = "Various Artists", trackNumber = n, available = n != 12) } +
             track("unrelated", "Jazz").copy(album = "Other")
         val matching = genreCollection(library, "rock")
-        val album = genreAlbums(library, matching).single()
+        val album = genreAlbums(matching) { indexAlbums(library) }.single()
         assertEquals(3, matching.size)
         assertEquals(12, album.tracks.size)
         assertEquals("\u2068Various Artists\u2069 - \u2066Unknown year\u2069 - \u206612 songs\u2069", album.subtitle)
@@ -56,7 +70,7 @@ class GenresTest {
         assertEquals(2, artist.distinctAlbumCount)
         assertEquals(3, artist.albums.size)
         assertEquals(listOf("a", "b", "e"), artistCollection(matching, "Singer", ArtistScope.TRACK).map { it.id })
-        val compilation = genreAlbums(library, artist.tracks).first { it.identity.artist == "One" }
+        val compilation = genreAlbums(artist.tracks) { indexAlbums(library) }.first { it.identity.artist == "One" }
         assertEquals(listOf("b", "d"), compilation.tracks.map { it.id })
     }
 

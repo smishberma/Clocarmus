@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AlbumsTest {
+    @Test fun readingAlbumSummaryDoesNotSortTracksAndReusesYearCalculation() {
+        val source = listOf(
+            TrackMenuEntry("Second", "Singer", "Album", "2002", trackNumber = 2),
+            TrackMenuEntry("First", "Singer", "Album", "1999", trackNumber = 1)
+        )
+        var reads = 0
+        val members = object : AbstractList<TrackMenuEntry>() {
+            override val size = source.size
+            override fun get(index: Int): TrackMenuEntry {
+                reads++
+                return source[index]
+            }
+        }
+        val album = AlbumEntry(AlbumIdentity("Album", "Singer"), members)
+        assertEquals(0, reads)
+        assertTrue(album.subtitle.contains("1999"))
+        assertEquals("1999", album.year)
+        assertEquals(source.size, reads)
+        assertEquals(listOf("First", "Second"), album.tracks.map { it.title })
+        assertSame(album.tracks, album.tracks)
+    }
+
     @Test fun identitiesUseAlbumArtistAndKeepCopiesAndDisconnectedTracks() {
         val tracks = listOf(
             TrackMenuEntry("One", "Singer A", "Shared", "2001", "usb", albumArtist = "Various Artists"),

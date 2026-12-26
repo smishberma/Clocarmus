@@ -81,8 +81,10 @@ internal class TrackBrowserResults(
         override fun get(index: Int) = tracks[index].id
     }
 
+    fun isFrom(currentSource: List<TrackMenuEntry>): Boolean = sourceTracks === currentSource
+
     fun canShuffle(requestedQuery: String, currentSource: List<TrackMenuEntry>): Boolean =
-        firstPlayableId != null && query == requestedQuery && sourceTracks === currentSource
+        firstPlayableId != null && query == requestedQuery && isFrom(currentSource)
 
     fun search(query: String): TrackBrowserResults =
         TrackBrowserResults(tracks.filter { it.title.contains(query, ignoreCase = true) }, query, sourceTracks)

@@ -54,7 +54,7 @@ internal val demoArtistTracks = demoTrackTitles.flatMapIndexed { artistIndex, ar
             (2002 + artistIndex % 10).toString(), id = "artist:$artist:$index")
     }
 }
-internal val demoArtists = groupArtists(demoArtistTracks)
+internal val demoArtists by lazy { groupArtists(demoArtistTracks) }
 
 @Composable
 internal fun BrowserHeading(grid: PlayerGrid, heading: String, icon: Int, subtitle: String? = null, centerUnderVolume: Boolean = false) {
@@ -86,23 +86,24 @@ internal fun BrowserHeading(grid: PlayerGrid, heading: String, icon: Int, subtit
 /** State keys include artist and screen so navigation restores each query and scroll independently. */
 @Composable
 internal fun ArtistsPane(
-    grid: PlayerGrid, page: String, artistName: String?, preview: String?,
+    grid: PlayerGrid, groups: BrowserGroups, destination: BrowserDestination, preview: String?,
     selectedTrackId: String?, playing: Boolean, inactivity: BrowsingReturnInactivity,
     onSearchVisibilityChanged: (Boolean) -> Unit, onBack: () -> Unit,
     onArtist: (String) -> Unit, onPage: (String) -> Unit,
     onSelectTrack: (String, List<TrackMenuEntry>, ShuffleCollection) -> Unit,
     onPlayAll: (List<TrackMenuEntry>, ShuffleCollection) -> Unit,
-    scope: ArtistScope = ArtistScope.TRACK,
-    genre: String? = null,
     onAlbum: (AlbumIdentity) -> Unit
 ) {
     val states = rememberSaveableStateHolder()
-    val library = genreCollection(if (preview != null) demoArtistTracks else LocalLibraryTracks.current, genre)
-    val artists = groupArtists(library)
-    val artist = artistName?.let { ArtistEntry(it, artistCollection(library, it, scope)) }
-    if (page == "detail" && artist != null) {
-        ArtistDetailPane(grid, artist.name, onBack,
-            { onPlayAll(artist.tracks, ShuffleCollection(kind = "artist", artist = artistName, artistScope = scope, genre = genre)) }, { onPage("tracks") }, { onPage("albums") })
+    val result = rememberGroupedPage(groups, destination, preview) ?: return PlayerBackButton(grid, onBack)
+    val page = destination.page
+    val artistName = destination.artist
+    val scope = destination.scope
+    val genre = destination.genre
+    if (page == "detail" && artistName != null) {
+        ArtistDetailPane(grid, artistName, onBack,
+            { onPlayAll(result.tracks, ShuffleCollection(kind = "artist", artist = artistName, artistScope = scope, genre = genre)) },
+            { onPage("tracks") }, { onPage("albums") })
         return
     }
     states.SaveableStateProvider(if (page == "artists") page else "$genre:$scope:$artistName:$page") {
@@ -113,24 +114,24 @@ internal fun ArtistsPane(
         val scroll = rememberLazyListState(initialIndex)
         ObserveBrowserScroll(scroll, inactivity)
         val changeQuery: (String) -> Unit = { query = it }
-        // Reset only when a query changes, keeping restored offsets on Back.
-        var previousQuery by rememberSaveable { mutableStateOf(query) }
-        LaunchedEffect(query) {
-            if (previousQuery != query) scroll.scrollToItem(0)
-            previousQuery = query
-        }
-        val tracks = artist?.tracks.orEmpty().filter { it.title.contains(query, true) }
-        val rows = when (page) {
-            "artists" -> artists.filter { it.name.contains(query, true) }.map {
-                BrowserRow(it.name, it.name, albumCountLabel(it.distinctAlbumCount))
+        val results = rememberBrowserResults(result, preview, page, query = query) {
+            val source = if (page == "albums" && preview == "artist-albums") {
+                GroupedPage(rows = demoTrackTitles.map {
+                    BrowserRow(it, it, when (it) { "Pebble" -> "2012"; "Quartz" -> "1999"; "Ripple" -> "2002"; "Saffron" -> "2003"; "Summit" -> "2004"; else -> "2002" })
+                }, albums = result.albums)
+            } else result
+            source.search(query, trackRows = page == "tracks") {
+                if (preview == "artist-tracks") BrowserRow(it.id, it.title, "Artist - Album") else trackBrowserRow(it)
             }
-            "albums" -> (if (preview == "artist-albums") demoTrackTitles.map {
-                BrowserRow(it, it, when (it) { "Pebble" -> "2012"; "Quartz" -> "1999"; "Ripple" -> "2002"; "Saffron" -> "2003"; "Summit" -> "2004"; else -> "2002" })
-            } else artist?.albums.orEmpty()).filter { it.title.contains(query, true) }
-            else -> tracks.map { BrowserRow(it.id, it.title,
-                if (preview == "artist-tracks") "Artist - Album" else "${it.artist} - ${it.album}") }
         }
-        BrowserPane(grid, rows,
+        ResetScrollForBrowserQuery(scroll, query, results?.query)
+        val displayed = results?.content
+        val searchName = when (page) {
+            "artists" -> "artists"
+            "albums" -> "albums"
+            else -> "tracks"
+        }
+        BrowserPane(grid, displayed?.rows.orEmpty(),
             when (page) { "artists" -> selectedArtist; "albums" -> selectedAlbum; else -> selectedTrackId },
             playing, scroll, query, changeQuery, onSearchVisibilityChanged, { inactivity.cancel() }, onBack,
             onSelect = { id ->
@@ -138,16 +139,18 @@ internal fun ArtistsPane(
                     "artists" -> { selectedArtist = id; onArtist(id) }
                     "albums" -> {
                         selectedAlbum = id
-                        groupAlbums(artist?.tracks.orEmpty()).firstOrNull { it.identity.key == id }?.let { onAlbum(it.identity) }
+                        displayed?.albums?.get(id)?.let(onAlbum)
                     }
-                    else -> onSelectTrack(id, tracks, ShuffleCollection(kind = "artist", artist = artistName, artistScope = scope, genre = genre, query = query))
+                    else -> if (results != null) onSelectTrack(id, results.content.tracks,
+                        ShuffleCollection(kind = "artist", artist = artistName, artistScope = scope, genre = genre, query = results.query))
                 }
             },
             heading = when (page) { "artists" -> "ARTISTS"; "albums" -> "ALL ALBUMS"; else -> "ALL TRACKS" },
             subtitle = if (page == "artists") null else artistName?.uppercase(Locale.ROOT),
             icon = when (page) { "artists" -> R.drawable.menu_artists; "albums" -> R.drawable.menu_albums; else -> R.drawable.menu_all_tracks },
-            searchName = when (page) { "artists" -> "artists"; "albums" -> "albums"; else -> "tracks" },
-            showPlayback = page == "tracks", trackRows = page == "tracks")
+            searchName = searchName,
+            showPlayback = page == "tracks", trackRows = page == "tracks",
+            emptyMessage = if (results?.query == query) "No matching $searchName" else "")
     }
 }
 
