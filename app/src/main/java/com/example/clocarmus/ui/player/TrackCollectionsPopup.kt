@@ -27,11 +27,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.ClocarmusApplication
 import com.example.clocarmus.R
+import com.example.clocarmus.library.PortablePlaylist
+import com.example.clocarmus.library.PortablePlaylistEdit
 
 @Composable
 internal fun TrackCollectionsPopup(
     grid: PlayerGrid, library: PlaylistLibrary, track: String,
-    onToggle: (String) -> Unit, onCreate: () -> Unit, onClose: () -> Unit
+    onToggle: (String) -> Unit, onCreate: () -> Unit, onClose: () -> Unit,
+    portablePlaylists: List<PortablePlaylist> = emptyList(),
+    portableActions: PortablePlaylistActions? = null
 ) {
     CollectionsButton("Create playlist", grid, 55f, onClick = onCreate)
     CollectionsButton("Close", grid, 511f, onClick = onClose)
@@ -48,7 +52,7 @@ internal fun TrackCollectionsPopup(
         Spacer(Modifier.height((41f * grid.scale).dp))
         Box(Modifier.fillMaxWidth().height((3f * grid.scale).dp).background(Color.White))
         Spacer(Modifier.height((49f * grid.scale).dp))
-        if (sortedCustom.isEmpty()) {
+        if (sortedCustom.isEmpty() && portablePlaylists.isEmpty()) {
             PlayerLabel("No custom playlists", Modifier.fillMaxWidth().offset(x = (20f * grid.scale).dp).height((340f * grid.scale).dp),
                 46f * grid.scale, bold = true, color = Color(0xffb3b3b3))
         } else {
@@ -58,6 +62,21 @@ internal fun TrackCollectionsPopup(
                     CollectionMembershipRow(grid, playlist.name, isMember, false) { onToggle(playlist.id) }
                 }
             }
+            portablePlaylists.forEach { playlist ->
+                key(playlist.id) {
+                    val index = remember(playlist.trackIds, track) { playlist.trackIds.lastIndexOf(track) }
+                    CollectionMembershipRow(
+                        grid, playlist.name, checked = index >= 0, favorite = false,
+                        file = playlist, enabled = playlist.available && !playlist.interruptedWrite &&
+                            portableActions?.busy == false
+                    ) {
+                        portableActions?.submit(
+                            if (index >= 0) PortablePlaylistEdit.Remove(playlist, index)
+                            else PortablePlaylistEdit.Add(playlist, track)
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height((38f * grid.scale).dp))
         }
     }
@@ -65,20 +84,38 @@ internal fun TrackCollectionsPopup(
 }
 
 @Composable
-private fun CollectionMembershipRow(grid: PlayerGrid, name: String, checked: Boolean, favorite: Boolean, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(((if (favorite) 100f else 102f) * grid.scale).dp)
-        .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
-        .semantics { contentDescription = name }, verticalAlignment = Alignment.CenterVertically) {
+private fun CollectionMembershipRow(
+    grid: PlayerGrid, name: String, checked: Boolean, favorite: Boolean,
+    file: PortablePlaylist? = null, enabled: Boolean = true, onToggle: () -> Unit
+) {
+    val height = when {
+        favorite -> 100f
+        file != null -> 109f
+        else -> 102f
+    }
+    Row(Modifier.fillMaxWidth().height((height * grid.scale).dp)
+        .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+        .semantics { contentDescription = file?.filename ?: name }, verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(when {
             !checked -> R.drawable.collections_checkbox_inactive
             favorite -> R.drawable.collections_checkbox_favorites_active
             else -> R.drawable.collections_checkbox_active
         }), null, Modifier.size((48f * grid.scale).dp), contentScale = ContentScale.Fit)
-        Spacer(Modifier.width((50f * grid.scale).dp))
-        if (favorite) Image(painterResource(R.drawable.playlist_favorites), null, Modifier.size((48f * grid.scale).dp))
-        else Spacer(Modifier.width((48f * grid.scale).dp))
-        Spacer(Modifier.width((43f * grid.scale).dp))
-        PlayerLabel(name, Modifier.weight(1f).fillMaxHeight(), 58f * grid.scale, alignment = Alignment.CenterStart, marquee = true)
+        Spacer(Modifier.width((20f * grid.scale).dp))
+        Box(Modifier.size((48f * grid.scale).dp), contentAlignment = Alignment.Center) {
+            if (favorite) Image(painterResource(R.drawable.playlist_favorites), null, Modifier.fillMaxSize())
+            if (file != null) Image(painterResource(R.drawable.playlist_file), null, Modifier.size((34f * grid.scale).dp))
+        }
+        Spacer(Modifier.width((18f * grid.scale).dp))
+        Column(Modifier.weight(1f)) {
+            PlayerLabel(name, Modifier.fillMaxWidth().height((68f * grid.scale).dp), 58f * grid.scale,
+                alignment = Alignment.CenterStart, marquee = true)
+            if (file != null) {
+                PlayerLabel(if (file.available) file.filename else "Unavailable",
+                    Modifier.fillMaxWidth().height((35f * grid.scale).dp), 28f * grid.scale,
+                    alignment = Alignment.CenterStart, marquee = true, color = Color(0xffaaaaaa))
+            }
+        }
     }
 }
 

@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import com.example.clocarmus.MainActivity
+import com.example.clocarmus.library.LibraryPath
+import com.example.clocarmus.library.PlaylistDocument
+import com.example.clocarmus.library.PortablePlaylist
+import com.example.clocarmus.library.PortablePlaylistEdit
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -42,27 +46,34 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         val library = mutableStateOf(PlaylistLibrary(custom = listOf(
             SavedPlaylist("z", "Zebra", countedTracks), SavedPlaylist("a", "Alpha")
         )))
+        val file = PortablePlaylist("source", "uri", "location", "Alpha.m3u8",
+            LibraryPath("source", emptyList(), emptyList()),
+            PlaylistDocument.parse("missing.wav\n".toByteArray(), "Alpha.m3u8"), listOf(null))
+        val portable = mutableStateOf(file)
+        val submitted = java.util.concurrent.atomic.AtomicReference<PortablePlaylistEdit>()
         fun checkbox(label: String): AccessibilityNodeInfo {
             var node = awaitNode(label)
             while (!node.isCheckable && node.parent != null) node = node.parent
             assertTrue(node.isCheckable)
             return node
         }
-        fun awaitChecked(label: String) {
+        fun awaitChecked(label: String, expected: Boolean = true) {
             val deadline = SystemClock.uptimeMillis() + 5_000L
             while (SystemClock.uptimeMillis() < deadline) {
                 val node = checkbox(label)
-                if (node.refresh() && node.isChecked) return
+                if (node.refresh() && node.isChecked == expected) return
                 SystemClock.sleep(50)
             }
-            fail("$label did not become checked")
+            fail("$label did not reach checked=$expected")
         }
         try {
             instrumentation.runOnMainSync {
                 activity.setContent {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         TrackCollectionsPopup(PlayerGrid(maxWidth.value, maxHeight.value), library.value, target,
-                            { id -> library.value = library.value.toggleMembership(id, target, 1L) }, {}, {})
+                            { id -> library.value = library.value.toggleMembership(id, target, 1L) }, {}, {},
+                            portablePlaylists = listOf(portable.value),
+                            portableActions = PortablePlaylistActions(emptyList(), false) { submitted.set(it) })
                     }
                 }
             }
@@ -85,6 +96,27 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             assertEquals(1, membershipChecks.get())
             click("Favorites")
             awaitChecked("Favorites")
+
+            assertFalse(checkbox(file.filename).isChecked)
+            click(file.filename)
+            assertEquals(PortablePlaylistEdit.Add(file, target), submitted.get())
+            assertFalse(checkbox(file.filename).isChecked)
+            val saved = file.copy(document = file.document.append("song.wav"), trackIds = listOf(null, target))
+            instrumentation.runOnMainSync { portable.value = saved }
+            awaitChecked(file.filename)
+            assertNull(find("Add"))
+            click(file.filename)
+            assertEquals(PortablePlaylistEdit.Remove(saved, 1), submitted.get())
+            instrumentation.runOnMainSync { portable.value = file }
+            awaitChecked(file.filename, expected = false)
+            assertTrue(checkbox("Alpha").isChecked)
+
+            val repeated = saved.copy(document = saved.document.append("song.wav"),
+                trackIds = saved.trackIds + target)
+            instrumentation.runOnMainSync { portable.value = repeated }
+            awaitChecked(file.filename)
+            click(file.filename)
+            assertEquals(PortablePlaylistEdit.Remove(repeated, 2), submitted.get())
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
@@ -242,6 +274,102 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             awaitNode("Quartz")
             awaitNode("Pause")
             assertNull(find("Search tracks"))
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testPortablePlaylistShowsMissingRowsShufflesDuplicatesAndConfirmsDeletion() {
+        val activity = startPlayer()
+        val source = "test-usb"
+        val playlist = PortablePlaylist(source, "test-uri", "test-file", "Road.m3u8",
+            LibraryPath(source, emptyList(), emptyList()),
+            PlaylistDocument.parse("song.wav\nmissing.wav\nsong.wav\n".toByteArray(), "Road.m3u8"),
+            listOf("song", null, "song"))
+        val available = mutableStateOf(true)
+        val deleted = AtomicInteger()
+        val shuffled = java.util.concurrent.atomic.AtomicReference<List<String>>()
+        val song = TrackMenuEntry("Song", "Artist", "Album", id = "song")
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val inactivity = rememberBrowsingReturnInactivity(true, suspended = false) {}
+                        PlaylistsPane(PlayerGrid(maxWidth.value, maxHeight.value), playlist.id, PlaylistLibrary(),
+                            mapOf(song.id to song), null, false, inactivity, {},
+                            { _, _, _ -> }, {}, {}, { _, _, _ -> }, {},
+                            portablePlaylists = listOf(playlist.copy(available = available.value)),
+                            portableActions = PortablePlaylistActions(emptyList(), false) {
+                                if (it is PortablePlaylistEdit.Delete) deleted.incrementAndGet()
+                            },
+                            onShuffleAll = { tracks, _ -> shuffled.set(tracks.map { it.id }) })
+                    }
+                }
+            }
+            awaitNode("missing.wav")
+            click("Shuffle all")
+            assertEquals(listOf("song", "song"), shuffled.get())
+            click("Playlist options")
+            click("Delete")
+            awaitNode("Delete ‘Road.m3u8’?")
+            click("Cancel")
+            assertEquals(0, deleted.get())
+            click("Playlist options")
+            click("Delete")
+            awaitNode("Delete ‘Road.m3u8’?")
+            click("Delete")
+            assertEquals(1, deleted.get())
+            instrumentation.runOnMainSync { available.value = false }
+            await { find("Shuffle all") == null && find("missing.wav") != null }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testPlaylistExportMenusAreLimitedToCustomFavoritesAndFiles() {
+        val activity = startPlayer()
+        val local = SavedPlaylist("local", "Custom export")
+        val portable = PortablePlaylist("source", "uri", "location", "File export.m3u8",
+            LibraryPath("source", emptyList(), emptyList()),
+            PlaylistDocument.parse(byteArrayOf(), "File export.m3u8"), emptyList())
+        val exported = java.util.concurrent.atomic.AtomicReference<Pair<String, String>>()
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val inactivity = rememberBrowsingReturnInactivity(true, suspended = false) {}
+                        PlaylistsPane(PlayerGrid(maxWidth.value, maxHeight.value), null, PlaylistLibrary(custom = listOf(local)),
+                            emptyMap(), null, false, inactivity, {}, { _, _, _ -> }, {}, {}, { _, _, _ -> }, {},
+                            portablePlaylists = listOf(portable),
+                            portableActions = PortablePlaylistActions(emptyList(), false,
+                                export = { id, name -> exported.set(id to name) }) {})
+                    }
+                }
+            }
+            fun longPress(label: String): Boolean =
+                clickable(awaitNode(label)).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+
+            assertFalse(longPress("Recently added"))
+            assertFalse(longPress("Recently played"))
+            assertTrue(longPress("Favorites"))
+            assertNotNull(awaitNode("Export playlist"))
+            assertNull(find("Rename"))
+            assertNull(find("Remove"))
+            click("Export playlist")
+            assertEquals(FAVORITES to "Favorites", exported.get())
+
+            assertTrue(longPress(local.name))
+            fun top(label: String) = Rect().also { awaitNode(label).getBoundsInScreen(it) }.top
+            val exportTop = top("Export playlist")
+            assertTrue(top("Rename") < exportTop)
+            assertTrue(exportTop < top("Remove"))
+            click("Export playlist")
+            assertEquals(local.id to local.name, exported.get())
+
+            assertTrue(longPress(portable.name))
+            assertNotNull(awaitNode("Delete"))
+            click("Export playlist")
+            assertEquals(portable.id to portable.name, exported.get())
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

@@ -100,7 +100,9 @@ For future button assets in Inkscape, resize the page to the drawing or selected
 
 ## Track menu assets
 
-The supplied `assets/track-menu/search.svg`, `scroll-pill-new.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill_new.xml`, and `track_play_indicator.xml`. Search retains its square canvas. The shared scrollbar scales the new artwork uniformly for the rounded ends and varies the length of its white center. The selected-row background and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors. The importer outlines the lettering in `shuffle-all-button.svg` and exports the entire control as `track_shuffle_all_button.xml`. It also generates the orange `track_shuffle_all_button_pressed.xml` using the same fill as the pressed Close button.
+The supplied `assets/track-menu/search.svg`, `scroll-pill-new.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill_new.xml`, and `track_play_indicator.xml`. Search retains its square canvas. The shared scrollbar scales the new artwork uniformly for the rounded ends and varies the length of its white center. The selected-row background and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors.
+
+Inkscape exports `shuffle-all-button.svg` at 1398 pixels wide to `drawable-nodpi/track_shuffle_all_button.png` to preserve the transformed elliptical gradient along the bottom. The same export generates `track_shuffle_all_button_pressed.png` with the orange fill of the pressed Close button. Install Inter Medium before regenerating the artwork.
 
 ```sh
 python3 scripts/import-player-assets.py --group track-menu

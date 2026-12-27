@@ -839,8 +839,190 @@ class LocalLibraryTest : InstrumentationTestCase() {
         assertEquals(original.id, repository.state.value.records.single().id)
         assertEquals(METADATA_READER_VERSION, prefs.getInt("readerVersion", 0))
     }
+    fun testPortablePlaylistRoundTripWithDuplicatesMissingTracksAndInterruptedWrites() {
+        val drive = File(context.filesDir, "portable-playlists").apply { mkdirs() }
+        val files = PortablePlaylistFiles(context)
+        val pc = File(drive, "Road.m3u")
+        val created = File(drive, "Car.m3u8")
+        val musicFile = File(drive, "song.wav").apply { writeText("untouched") }
+        fun disk(uri: Uri) = File(drive, DocumentsContract.getDocumentId(uri))
+        var writable = false
+        var interrupt = false
+        val provider = object : PortablePlaylistAccess {
+            override fun hasWriteGrant(source: String) = writable
+            override fun read(uri: Uri) = files.read(Uri.fromFile(disk(uri)))
+            override fun export(uri: Uri, bytes: ByteArray) {
+                if (interrupt) error("Simulated export failure")
+                val file = uri.playlistDocumentId()?.let { disk(uri) } ?: File(drive, uri.lastPathSegment!!)
+                files.export(Uri.fromFile(file), bytes)
+            }
+            override fun delete(uri: Uri) { check(disk(uri).delete()) }
+            override fun write(uri: Uri, expected: ByteArray, bytes: ByteArray, beforeWrite: () -> Unit) {
+                if (interrupt) {
+                    beforeWrite()
+                    disk(uri).writeBytes(bytes.copyOf(10))
+                    error("Simulated drive removal during write")
+                }
+                files.write(Uri.fromFile(disk(uri)), expected, bytes, beforeWrite)
+            }
+        }
+        fun edit(edit: PortablePlaylistEdit) = runBlocking { repository.editPortablePlaylist(edit) }
+        fun reject(request: PortablePlaylistEdit, message: String) {
+            val error = runCatching { edit(request) }.exceptionOrNull()
+            assertTrue("$message (actual: $error)", error?.message?.contains(message) == true)
+        }
+        val raw = "#EXTM3U\r\nsong.wav\r\nmissing.wav\r\n#EXTINF:1,Repeat\r\nsong.wav\r\n"
+        pc.writeText(raw)
+        access.playlists = { drive.listFiles().orEmpty().filter { isPlaylistFile(it.name) }.map { it.name } }
+        runBlocking { repository.close() }
+        val prefs = context.getSharedPreferences("onboarding", 0)
+        saveOnboarding(prefs, loadOnboarding(prefs).add(OnboardingFolder(source, "Music", "Internal storage - Music")))
+        repository = LocalLibrary(context, access, provider)
+        awaitIdle { it.portablePlaylists.size == 1 }
+        fun road() = repository.state.value.portablePlaylists.single { it.filename == pc.name }
+        val original = road()
+        val song = repository.state.value.tracks.single().id
+        assertEquals(listOf(song, null, song), original.trackIds)
+        reject(PortablePlaylistEdit.Remove(original, 0), "Write access")
+        assertEquals(raw, pc.readText())
+
+        writable = true
+        access.extraFiles = 1
+        val pcEdit = "#EXTM3U\r\nextra-0.wav\r\nsong.wav\r\nmissing.wav\r\n#EXTINF:1,Repeat\r\nsong.wav\r\n"
+        pc.writeText(pcEdit)
+        reject(PortablePlaylistEdit.Remove(original, 0), "changed in storage")
+        assertEquals(pcEdit, pc.readText())
+        refresh()
+        assertEquals(original.id, road().id)
+        val extra = repository.state.value.records.single { it.filename == "extra-0.wav" }.id
+        assertEquals(listOf(extra, song, null, song), road().trackIds)
+        edit(PortablePlaylistEdit.Remove(road(), 1))
+        assertEquals(listOf("extra-0.wav", "missing.wav", "song.wav"), road().document.paths)
+        assertTrue(pc.readText().contains("#EXTINF:1,Repeat\r\nsong.wav"))
+        edit(PortablePlaylistEdit.Move(road(), 2, 0))
+        edit(PortablePlaylistEdit.Add(road(), song))
+        assertEquals(listOf(song, extra, null, song), road().trackIds)
+
+        val stable = pc.readText()
+        interrupt = true
+        reject(PortablePlaylistEdit.Remove(road(), 0), "Simulated drive removal")
+        awaitIdle { road().interruptedWrite }
+        assertEquals(listOf(song, extra, null, song), road().trackIds)
+        runBlocking { repository.close() }
+        repository = LocalLibrary(context, access, provider)
+        awaitIdle { it.portablePlaylists.size == 1 && repository.completedScan.value != null }
+        assertTrue(road().interruptedWrite)
+        interrupt = false
+        edit(PortablePlaylistEdit.Restore(road()))
+        assertEquals(stable, pc.readText())
+
+        runBlocking {
+            repository.editPlaylists { it.create("Car").add(FAVORITES, song, 1) }
+            repository.editPlaylists { it.add(it.custom.single().id, song, 2) }
+        }
+        val customId = repository.state.value.playlists.custom.single().id
+        fun export(id: String, name: String) = runBlocking {
+            repository.exportPlaylist(id, DocumentsContract.buildDocumentUri("test.documents", name))
+        }
+        writable = false // The new document's picker grant is independent of tree write access.
+        export(customId, created.name)
+        assertEquals("song.wav\n", created.readText())
+        refresh()
+        val copy = repository.state.value.portablePlaylists.single { it.filename == created.name }
+        assertEquals("Car", copy.name)
+        assertEquals(listOf(song), copy.trackIds)
+        assertEquals("Car", repository.state.value.playlists.custom.single().name)
+        export(FAVORITES, "favorites.export")
+        assertEquals("song.wav\n", File(drive, "favorites.export").readText())
+        runBlocking {
+            repository.exportPlaylist(FAVORITES, Uri.parse("content://test.files/path/favorites-opaque.export"))
+        }
+        assertEquals("song.wav\n", File(drive, "favorites-opaque.export").readText())
+        export(road().id, "road.export")
+        assertEquals("song.wav\nextra-0.wav\nmissing.wav\nsong.wav\n", File(drive, "road.export").readText())
+        interrupt = true
+        assertTrue(runCatching { export(road().id, "failed.m3u8") }.isFailure)
+        interrupt = false
+        assertEquals(stable, pc.readText())
+        assertTrue(runCatching { export(road().id, pc.name) }.isFailure)
+        assertEquals(stable, pc.readText())
+        assertTrue(runCatching { export(RECENT_PLAYED, "recent.m3u8") }.isFailure)
+        writable = true
+        edit(PortablePlaylistEdit.Remove(copy, 0))
+        assertEquals("", created.readText())
+        assertEquals(listOf(song), repository.state.value.playlists.trackIds(customId))
+        access.fail = true
+        refresh()
+        assertFalse(road().available)
+        assertEquals(listOf(song, extra, null, song), road().trackIds)
+        access.fail = false
+        access.accessLost = true
+        refresh()
+        assertFalse(road().available)
+        access.accessLost = false
+        refresh()
+        assertTrue(road().available)
+        access.loading = true
+        assertTrue(pc.delete())
+        refresh()
+        assertFalse(road().available)
+        access.loading = false
+        refresh()
+        assertEquals(listOf(created.name), repository.state.value.portablePlaylists.map { it.filename })
+        edit(PortablePlaylistEdit.Delete(repository.state.value.portablePlaylists.single()))
+        assertFalse(created.exists())
+        assertEquals("untouched", musicFile.readText())
+
+        export(customId, created.name)
+        saveOnboarding(prefs, loadOnboarding(prefs).copy(folders = emptyList(), resetPending = true))
+        runBlocking { repository.reset() }
+        assertTrue(repository.state.value.portablePlaylists.isEmpty())
+        assertTrue(created.exists())
+        assertTrue(musicFile.exists())
+    }
+
+    fun testPlaylistExportRecognizesInternalStoragePickerDestinations() {
+        val externalStorage = "com.android.externalstorage.documents"
+        val downloads = "com.android.providers.downloads.documents"
+        fun destination(authority: String, id: String): PlaylistRoot? {
+            val uri = DocumentsContract.buildDocumentUri(authority, id)
+            return playlistDestination(context.contentResolver, uri, uri.playlistDocumentId())
+        }
+        val volume = "$externalStorage:primary"
+        val primary = android.os.Environment.getExternalStorageDirectory().absolutePath
+        assertEquals(PlaylistRoot(volume, listOf("Download")), destination(downloads, "1"))
+        assertEquals(PlaylistRoot(volume, listOf("Download", "Trips")),
+            destination(downloads, "raw:$primary/Download/Trips/Set.m3u8"))
+        assertEquals(PlaylistRoot(volume, listOf("Documents", "Trips")),
+            destination(externalStorage, "home:Trips/Set.m3u8"))
+        assertNull(destination(downloads, "raw:$primary/../other/Set.m3u8"))
+        assertNull(destination("test.documents", "1"))
+    }
+
+    fun testPortablePlaylistSchemaUpgradePreservesExistingTracksAndLocalPlaylists() {
+        val before = repository.state.value
+        runBlocking {
+            repository.editPlaylists { it.create("Local").add(FAVORITES, before.records.single().id, 10) }
+            repository.close()
+        }
+        val path = context.getDatabasePath("local-library.db").path
+        android.database.sqlite.SQLiteDatabase.openDatabase(path, null, 0).use {
+            it.execSQL("DROP TABLE portable_playlists")
+            it.execSQL("DROP TABLE playlist_writes")
+            it.version = 1
+        }
+        repository = LocalLibrary(context, access)
+        awaitIdle { repository.completedScan.value != null }
+        val after = repository.state.value
+        assertEquals(before.records, after.records)
+        assertEquals("Local", after.playlists.custom.single().name)
+        assertTrue(after.playlists.contains(FAVORITES, before.records.single().id))
+        assertTrue(after.portablePlaylists.isEmpty())
+    }
+
     private class FakeDocuments : DocumentAccess {
         @Volatile var file: String? = "song"
+        var playlists: () -> List<String> = { emptyList() }
         @Volatile var fail = false
         @Volatile var accessLost = false
         @Volatile var slow = false
@@ -867,6 +1049,7 @@ class LocalLibraryTest : InstrumentationTestCase() {
                 override fun getExtras() = android.os.Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, loading) }
             }.apply {
                 if (id.startsWith("empty-")) return@apply
+                if (id == "music") playlists().forEach { addRow(arrayOf<Any>(it, it, "audio/x-mpegurl", 100, 1)) }
                 if (id == "music" || id == "other") {
                     repeat(emptyFolders) { addRow(arrayOf<Any>("empty-$it", "Empty $it", DocumentsContract.Document.MIME_TYPE_DIR, 0, 1)) }
                     repeat(extraFiles) {

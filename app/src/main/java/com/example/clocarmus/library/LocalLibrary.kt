@@ -13,6 +13,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -25,9 +26,13 @@ private const val SCAN_PUBLISH_INTERVAL_MS = 250L
 /** Process-owned, single scanner. All database/provider work runs on IO.
  * Requests arriving during traversal remain queued for a follow-up pass.
  */
-internal class LocalLibrary(private val context: Context, private val documents: DocumentAccess = AndroidDocumentAccess(context)) {
+internal class LocalLibrary(
+    private val context: Context, private val documents: DocumentAccess = AndroidDocumentAccess(context),
+    private val playlistFiles: PortablePlaylistAccess = PortablePlaylistFiles(context)
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val db = LibraryDatabase(context)
+    private var portableRevision = 0L
     private val mutex = Mutex()
     private val requests = Channel<Unit>(Channel.CONFLATED)
     private val requestLock = Any()
@@ -96,7 +101,8 @@ internal class LocalLibrary(private val context: Context, private val documents:
                     }
                     val playlists = db.playlists() ?: loadPlaylists(context.getSharedPreferences("demo-playlists", 0))
                         .withoutMusic() // Preserve custom names; demo IDs never become real identities.
-                    publish(records, playlists, db.version(), ready = true)
+                    val portable = db.portablePlaylists()
+                    publish(records, playlists, db.version(), ready = true, portable = portable)
                 }
                 refresh(trigger = ScanTrigger.STARTUP)
                 for (signal in requests) {
@@ -163,6 +169,121 @@ internal class LocalLibrary(private val context: Context, private val documents:
             mutable.value = snapshot.copy(playlists = playlists, version = version)
         }
     }
+    suspend fun exportPlaylist(id: String, destination: Uri) = withContext(Dispatchers.IO) {
+        state.first { it.ready }
+        mutex.withLock {
+            val snapshot = mutable.value
+            val portable = snapshot.portablePlaylists.firstOrNull { it.id == id }
+            val custom = snapshot.playlists.custom.firstOrNull { it.id == id }
+            check(portable != null || custom != null || id == FAVORITES) { "This playlist is no longer available." }
+            val documentId = destination.playlistDocumentId()
+            val location = documentId?.let { documentLocation(destination, it) }
+            check(location == null || snapshot.portablePlaylists.none { it.location == location }) {
+                "Choose a new playlist file."
+            }
+            val roots = loadOnboarding(prefs).folders.associate { it.uri to playlistRoot(it.uri) }
+            val target = playlistDestination(context.contentResolver, destination, documentId)
+            val entries = if (portable == null) {
+                snapshot.playlists.trackIds(id).map { trackId ->
+                    exportTrackReference(target, snapshot.byId[trackId], roots)
+                }
+            } else {
+                val root = playlistRoot(portable.source)
+                portable.document.paths.mapIndexed { index, path ->
+                    val track = portable.trackIds.getOrNull(index)?.let(snapshot.byId::get)
+                    exportTrackReference(target, track, roots, root, portable.directory.names, path)
+                }
+            }
+            val bytes = entries.joinToString("\n", postfix = if (entries.isEmpty()) "" else "\n").toByteArray(Charsets.UTF_8)
+            playlistFiles.export(destination, bytes)
+        }
+    }
+
+    suspend fun editPortablePlaylist(edit: PortablePlaylistEdit) = withContext(Dispatchers.IO + NonCancellable) {
+        mutex.withLock {
+            val config = loadOnboarding(prefs)
+            val snapshot = mutable.value
+            check(snapshot.ready && !config.resetPending && config.folders == configuration.folders &&
+                config.exclusions == configuration.exclusions && config.folders.any { it.uri == edit.source }) {
+                "The library folders changed. Rescan and try again."
+            }
+            check(playlistFiles.hasWriteGrant(edit.source)) { "Write access to this library folder is required." }
+            try {
+                val updated = applyPortableEdit(snapshot, edit, config)
+                val version = db.commit(emptyList(), emptyList(), snapshot.playlists,
+                    portableBefore = snapshot.portablePlaylists, portableAfter = updated)
+                mutable.value = snapshot.copy(portablePlaylists = updated, version = version)
+                db.clearPlaylistWrite(edit.playlist.id)
+            } finally {
+                // Traversal that started before this mutation must not publish an obsolete
+                // list of files. A follow-up also checks provider changes and failed writes.
+                portableRevision++
+                refresh(edit.source)
+            }
+        }
+    }
+
+    private fun applyPortableEdit(
+        snapshot: LibrarySnapshot, edit: PortablePlaylistEdit, config: OnboardingState
+    ): List<PortablePlaylist> {
+        val sources = config.folders.mapTo(hashSetOf()) { it.uri }
+        val root = playlistRoot(edit.source)
+        val candidates = playlistTrackPaths(snapshot.records, sources)
+        val index = PlaylistPaths(candidates)
+        fun relative(track: String, parent: List<String>): String =
+            checkNotNull(index.relative(root, parent, track, candidates)) { "Choose an accessible track on the same storage volume or in this library folder." }
+        fun resolved(playlist: PortablePlaylist, document: PlaylistDocument) = playlist.copy(
+            document = document, trackIds = document.paths.map { index.resolve(root, playlist.directory.names, it) },
+            available = true, interruptedWrite = false
+        )
+        val playlist = snapshot.portablePlaylists.firstOrNull { it.id == edit.playlist.id }
+        check(playlist != null && playlist.available && playlist.source == edit.source &&
+            playlist.uri == edit.playlist.uri && playlist.document == edit.playlist.document) {
+            "The playlist is unavailable or changed. Reopen it and try again."
+        }
+        val uri = Uri.parse(playlist.uri)
+        val original = playlist.document.bytes()
+        val disk = playlistFiles.read(uri)
+        if (edit is PortablePlaylistEdit.Restore) {
+            val journal = checkNotNull(db.playlistWrite(playlist.id)) { "There is no interrupted save to restore." }
+            check(journal.isInterrupted(disk)) { "The playlist file changed. Rescan and check its contents." }
+            playlistFiles.write(uri, disk, journal.original) {
+                db.beginPlaylistWrite(playlist.id, journal.original, disk, journal.original)
+            }
+            val restored = resolved(playlist, PlaylistDocument.parse(journal.original, playlist.filename))
+            return snapshot.portablePlaylists.map { if (it.id == restored.id) restored else it }
+        }
+        check(!playlist.interruptedWrite) { "Restore the interrupted save before editing this playlist." }
+        check(disk.contentEquals(original)) { "The playlist changed in storage. Rescan and try again." }
+        if (edit is PortablePlaylistEdit.Delete) {
+            playlistFiles.delete(uri)
+            return snapshot.portablePlaylists.filterNot { it.id == playlist.id }
+        }
+        val document = when (edit) {
+            is PortablePlaylistEdit.Add -> playlist.document.append(relative(edit.trackId, playlist.directory.names))
+            is PortablePlaylistEdit.Remove -> playlist.document.remove(edit.index)
+            is PortablePlaylistEdit.Move -> playlist.document.move(edit.from, edit.to)
+            else -> error("Unsupported playlist edit")
+        }
+        val bytes = document.bytes()
+        playlistFiles.write(uri, original, bytes) { db.beginPlaylistWrite(playlist.id, original, original, bytes) }
+        val updated = resolved(playlist, PlaylistDocument.parse(bytes, playlist.filename))
+        return snapshot.portablePlaylists.map { if (it.id == updated.id) updated else it }
+    }
+
+    private fun readPortableFile(file: PlaylistFile, previous: PortablePlaylist?, tracks: PlaylistPaths): PortablePlaylist {
+        val actual = playlistFiles.read(file.uri)
+        val journal = db.playlistWrite(file.id)
+        val interrupted = journal?.isInterrupted(actual) == true
+        val document = PlaylistDocument.parse(if (interrupted) journal!!.original else actual, file.name)
+        val root = playlistRoot(file.directory.source)
+        val ids = document.paths.map { tracks.resolve(root, file.directory.names, it) }
+        if (journal != null && !interrupted) db.clearPlaylistWrite(file.id)
+        val next = PortablePlaylist(file.directory.source, file.uri.toString(), file.location, file.name,
+            file.directory, document, ids, interruptedWrite = interrupted)
+        return previous?.takeIf { it == next } ?: next
+    }
+
     suspend fun reset() = withContext(Dispatchers.IO) {
         mutex.withLock {
             generation++
@@ -171,10 +292,12 @@ internal class LocalLibrary(private val context: Context, private val documents:
             val playlists = (if (snapshot.ready) snapshot.playlists else db.playlists()
                 ?: loadPlaylists(context.getSharedPreferences("demo-playlists", 0))).withoutMusic()
             directoryCache = emptyList()
-            val version = db.commit(emptyList(), db.records().map { it.id }, playlists, directoryCache)
+            val portable = if (snapshot.ready) snapshot.portablePlaylists else db.portablePlaylists()
+            val version = db.commit(emptyList(), db.records().map { it.id }, playlists, directoryCache,
+                portableBefore = portable, portableAfter = emptyList())
             configuration = loadOnboarding(prefs)
             folderFilter = readFolderFilter(configuration)
-            publish(emptyList(), playlists, version)
+            publish(emptyList(), playlists, version, portable = emptyList())
             mutable.value = mutable.value.copy(summary = ScanSummary())
             mutableDiagnostics.value = ScanDiagnosticHistory()
             if (!diagnosticStore.save(mutableDiagnostics.value)) android.util.Log.w("ClocarmusScan", "Could not clear retained diagnostics")
@@ -241,7 +364,10 @@ internal class LocalLibrary(private val context: Context, private val documents:
         }
     }
 
-    private fun publish(records: List<LibraryRecord>, playlists: PlaylistLibrary, version: Long, ready: Boolean = mutable.value.ready) {
+    private fun publish(
+        records: List<LibraryRecord>, playlists: PlaylistLibrary, version: Long, ready: Boolean = mutable.value.ready,
+        portable: List<PortablePlaylist> = mutable.value.portablePlaylists
+    ) {
         val entries = linkedMapOf<String, FolderEntry>()
         val tracks = mutableListOf<FolderEntry>()
         val filteredOut = hashSetOf<String>()
@@ -278,7 +404,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
         }
         val paths = folderFilterPaths(entries.values)
         mutable.value = mutable.value.withTracks(records, filteredOut).copy(
-            playlists = playlists, version = version, ready = ready,
+            playlists = playlists, version = version, ready = ready, portablePlaylists = portable,
             folders = filteredFolderTree(paths, tracks, folderFilter, configuration.exclusions),
             folderFilter = folderFilter, filterFolders = paths.filter { it.path.source == folderFilter.source }
         )
@@ -294,6 +420,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
         var summary = ScanSummary(running = true, passId = synchronized(requestLock) { ++nextPassId })
         var cancelled = false
         val startedGeneration: Long
+        val startedPortableRevision: Long
         val config = loadOnboarding(prefs)
         val configChanged = configuration.folders != config.folders || configuration.exclusions != config.exclusions
         mutex.withLock {
@@ -303,6 +430,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
             folderFilter = readFolderFilter(config)
             generation++
             startedGeneration = generation
+            startedPortableRevision = portableRevision
             val before = mutable.value
             val retained = before.records.mapNotNull { record ->
                 val paths = record.paths.filter { path -> config.folders.any { it.uri == path.source } && path.directories.none { it in config.exclusions } }
@@ -313,10 +441,15 @@ internal class LocalLibrary(private val context: Context, private val documents:
             val sources = config.folders.mapTo(hashSetOf()) { it.uri }
             directoryCache = directoryCache.filter { it.source in sources }
             val changed = retained.filter { before.byId[it.id] != it }
-            val version = timings.measure(ScanStage.COMMIT) { db.commit(changed, removed, playlists, directoryCache) }
+            val retainedPortable = before.portablePlaylists.filter {
+                it.source in sources && it.directory.directories.none(config.exclusions::contains)
+            }
+            val version = timings.measure(ScanStage.COMMIT) {
+                db.commit(changed, removed, playlists, directoryCache, before.portablePlaylists, retainedPortable)
+            }
             if (version != before.version || configChanged || folderFilter != previousFilter) timings.measure(ScanStage.PUBLISH) {
                 val records = if (changed.isEmpty() && removed.isEmpty()) before.records else retained
-                publish(records, playlists, version)
+                publish(records, playlists, version, portable = retainedPortable)
             }
             mutable.value = mutable.value.copy(summary = summary)
         }
@@ -346,6 +479,7 @@ internal class LocalLibrary(private val context: Context, private val documents:
         val directoriesSeen = mutableSetOf<String>()
         val completed = mutableSetOf<String>()
         val failedSources = mutableMapOf<String, Availability>()
+        val playlistDocuments = mutableListOf<PlaylistFile>()
         val requested = config.folders.filter { configChanged || wanted.isEmpty() || it.uri in wanted }
         suspend fun flush() {
             mutex.withLock {
@@ -460,7 +594,11 @@ internal class LocalLibrary(private val context: Context, private val documents:
                                         summary = summary.copy(failures = summary.failures + "$name: ${exception.message ?: "Folder unavailable"}")
                                     }
                                 }
-                            } else if (includeAudio && (audioCandidate(name, mime) || documentLocation(tree, docId) in originalsByLocation)) {
+                            } else if (includeAudio && isPlaylistFile(name)) {
+                                val file = PlaylistFile(uri, documentLocation(tree, docId), name,
+                                    LibraryPath(source.uri, directories, names))
+                                playlistDocuments += file
+                            } else if (includeAudio && !isPlaylistFile(name) && (audioCandidate(name, mime) || documentLocation(tree, docId) in originalsByLocation)) {
                                 val location = documentLocation(tree, docId)
                                 sourceSeen.add(location)
                                 val path = LibraryPath(source.uri, directories, names)
@@ -535,9 +673,61 @@ internal class LocalLibrary(private val context: Context, private val documents:
                 directoryCache = directoryCache.filter { it.source !in completed || it.id in directoriesSeen }
                     .map { if (it.source in failedSources) it.copy(available = false) else it }
                 val changed = reconciled.filter { before.byId[it.id] != it }
-                val version = timings.measure(ScanStage.COMMIT) { db.commit(changed, emptyList(), before.playlists, directoryCache) }
+                val portable = if (startedPortableRevision != portableRevision ||
+                    (before.portablePlaylists.isEmpty() && playlistDocuments.isEmpty())) before.portablePlaylists else {
+                    val sources = config.folders.mapTo(hashSetOf()) { it.uri }
+                    val failed = requested.mapTo(hashSetOf()) { it.uri } - completed
+                    val previous = before.portablePlaylists.associateBy { it.id }
+                    val observed = playlistDocuments.groupBy { it.id }
+                    val readable = observed.values.map { files -> files.filter { it.directory.source in completed } }
+                        .filter { it.isNotEmpty() }
+                    val readFailures = hashSetOf<String>()
+                    val tracks = PlaylistPaths(playlistTrackPaths(reconciled, sources - failed))
+                    val scanned = readable.map { accesses ->
+                        val first = accesses.first()
+                        val old = previous[first.id]
+                        var loaded: PortablePlaylist? = null
+                        for (file in accesses.sortedBy { it.directory.source != old?.source }) {
+                            currentCoroutineContext().ensureActive()
+                            try {
+                                loaded = readPortableFile(file, old, tracks)
+                                break
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (exception: Exception) {
+                                readFailures += file.directory.source
+                                summary = summary.copy(incomplete = true,
+                                    failures = summary.failures + "${file.name}: ${exception.message ?: "Playlist unavailable"}")
+                            }
+                        }
+                        when {
+                            loaded == null -> old?.copy(available = false) ?: PortablePlaylist(
+                                first.directory.source, first.uri.toString(), first.location, first.name, first.directory,
+                                PlaylistDocument.parse(byteArrayOf(), first.name), emptyList(), available = false)
+                            old?.available == true && requested.none { it.uri == old.source } ->
+                                loaded.copy(source = old.source, uri = old.uri, directory = old.directory)
+                            else -> loaded
+                        }
+                    }.associateBy { it.id }
+                    val kept = previous.values.mapNotNull { old ->
+                        when {
+                            old.id in scanned -> null
+                            old.source in failed || old.id in observed -> old.copy(available = false)
+                            old.source in completed && old.source !in readFailures -> null
+                            old.available -> {
+                                val root = playlistRoot(old.source)
+                                old.copy(trackIds = old.document.paths.map { tracks.resolve(root, old.directory.names, it) })
+                            }
+                            else -> old
+                        }
+                    }
+                    (kept + scanned.values).sortedBy { it.id }
+                }
+                val version = timings.measure(ScanStage.COMMIT) {
+                    db.commit(changed, emptyList(), before.playlists, directoryCache, before.portablePlaylists, portable)
+                }
                 if (version != before.version) timings.measure(ScanStage.PUBLISH) {
-                    publish(if (changed.isEmpty()) before.records else reconciled, before.playlists, version)
+                    publish(if (changed.isEmpty()) before.records else reconciled, before.playlists, version, portable = portable)
                 }
             }
         } catch (exception: CancellationException) { cancelled = true; summary = summary.copy(incomplete = true) }

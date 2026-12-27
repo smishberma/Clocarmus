@@ -133,12 +133,23 @@ def import_analog_clock(source):
 
 
 def export_panel(source, filename, width):
-    # Preserve the transformed elliptical highlight at the reference layout width.
+    # Preserve transformed elliptical highlights in the PNG.
     target = DEST.parent / 'drawable-nodpi' / filename
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['inkscape', str(source), '--export-type=png',
                     f'--export-width={width}', f'--export-filename={target}'], check=True)
     print(target.relative_to(ROOT))
+
+
+def export_shuffle_button(source):
+    export_panel(source, 'track_shuffle_all_button.png', 1398)
+
+    pressed = ET.parse(source)
+    background = pressed.find(".//{http://www.w3.org/2000/svg}*[@id='rect73']")
+    background.set('style', background.attrib['style'].replace('fill:#222233;', 'fill:#944e20;'))
+    pressed_source = WORK / 'shuffle-all-button-pressed.svg'
+    pressed.write(pressed_source, encoding='utf-8', xml_declaration=True)
+    export_panel(pressed_source, 'track_shuffle_all_button_pressed.png', 1398)
 
 
 def align_mute_icon(mute):
@@ -188,6 +199,9 @@ for source in sorted(assets.rglob('*.svg')):
         continue
     if collections_redesign and source.stem == 'panel':
         export_panel(source, 'collections_panel.png', 893)
+        continue
+    if asset_group == 'track-menu' and source.stem == 'shuffle-all-button':
+        export_shuffle_button(source)
         continue
     if source.parent.name == 'settings-screen' and source.stem == 'Law-gradient':
         # Android vectors cannot preserve the transformed elliptical radial gradients.
@@ -251,7 +265,6 @@ for source in sorted(assets.rglob('*.svg')):
         ('main-player', 'pause_button01'): ('#ffffff', '#ff7f2a'),
         ('app-drawer', 'menu_button_background'): ('#222233', '#944e20'),
         ('app-drawer', 'search_action_background'): ('#2a2a3c', '#944e20'),
-        ('track-menu', 'shuffle_all_button'): ('#222233', '#944e20'),
     }.get((asset_group, name))
     if pressed_fills is not None:
         resting_fill, pressed_fill = pressed_fills
