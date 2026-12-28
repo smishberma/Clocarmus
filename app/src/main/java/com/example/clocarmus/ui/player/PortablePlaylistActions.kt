@@ -36,6 +36,11 @@ internal fun PortablePlaylist.fileLocation(folders: List<OnboardingFolder>): Str
     return (listOfNotNull(folder) + directory.names + filename).joinToString("/")
 }
 
+internal fun PortablePlaylist.fileCaption(folders: List<OnboardingFolder>): String {
+    val path = fileLocation(folders)
+    return if (available) path else "Unavailable · $path"
+}
+
 @Composable
 internal fun rememberPortablePlaylistActions(repository: LocalLibrary): PortablePlaylistActions {
     val context = LocalContext.current

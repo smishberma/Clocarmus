@@ -120,9 +120,7 @@ internal fun PlaylistsPane(
         val folders = portableActions?.folders.orEmpty()
         val items = remember(library.custom, portablePlaylists, folders) {
             (library.custom.map { PlaylistListItem(it.id, it.name) } + portablePlaylists.map {
-                val location = it.fileLocation(folders)
-                val caption = if (it.available) location else "Unavailable · $location"
-                PlaylistListItem(it.id, it.name, caption)
+                PlaylistListItem(it.id, it.name, it.fileCaption(folders))
             }).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
         }
         val titles = remember(items) { builtInPlaylists.values + items.map { it.name } }

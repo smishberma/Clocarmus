@@ -233,7 +233,8 @@ browser sorts by timestamp when its Favorites list changes. The playlist browser
 shares its custom playlist order between rows and scrollbar titles. Add to
 Playlists remembers membership per row until the target track or that list's
 membership changes. Local and file playlists share a checkbox and name column.
-File rows show the filename and reflect saved membership. Unchecking removes
+File rows show the path from the selected library folder through the filename,
+including when unavailable, and reflect saved membership. Unchecking removes
 the last matching occurrence. Earlier copies keep the row checked.
 
 The media-volume slider reads back the applied level immediately. While the

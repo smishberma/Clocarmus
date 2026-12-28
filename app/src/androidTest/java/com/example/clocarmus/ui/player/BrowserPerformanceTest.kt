@@ -21,6 +21,7 @@ import com.example.clocarmus.library.LibraryPath
 import com.example.clocarmus.library.PlaylistDocument
 import com.example.clocarmus.library.PortablePlaylist
 import com.example.clocarmus.library.PortablePlaylistEdit
+import com.example.clocarmus.ui.startup.OnboardingFolder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -46,8 +47,10 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         val library = mutableStateOf(PlaylistLibrary(custom = listOf(
             SavedPlaylist("z", "Zebra", countedTracks), SavedPlaylist("a", "Alpha")
         )))
+        val folders = listOf(OnboardingFolder("source", "Music", "Internal storage - Music"))
+        val path = "Music/Mixes/Alpha.m3u8"
         val file = PortablePlaylist("source", "uri", "location", "Alpha.m3u8",
-            LibraryPath("source", emptyList(), emptyList()),
+            LibraryPath("source", listOf("dir"), listOf("Mixes")),
             PlaylistDocument.parse("missing.wav\n".toByteArray(), "Alpha.m3u8"), listOf(null))
         val portable = mutableStateOf(file)
         val submitted = java.util.concurrent.atomic.AtomicReference<PortablePlaylistEdit>()
@@ -73,7 +76,7 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
                         TrackCollectionsPopup(PlayerGrid(maxWidth.value, maxHeight.value), library.value, target,
                             { id -> library.value = library.value.toggleMembership(id, target, 1L) }, {}, {},
                             portablePlaylists = listOf(portable.value),
-                            portableActions = PortablePlaylistActions(emptyList(), false) { submitted.set(it) })
+                            portableActions = PortablePlaylistActions(folders, false) { submitted.set(it) })
                     }
                 }
             }
@@ -97,25 +100,25 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             click("Favorites")
             awaitChecked("Favorites")
 
-            assertFalse(checkbox(file.filename).isChecked)
-            click(file.filename)
+            assertFalse(checkbox(path).isChecked)
+            click(path)
             assertEquals(PortablePlaylistEdit.Add(file, target), submitted.get())
-            assertFalse(checkbox(file.filename).isChecked)
+            assertFalse(checkbox(path).isChecked)
             val saved = file.copy(document = file.document.append("song.wav"), trackIds = listOf(null, target))
             instrumentation.runOnMainSync { portable.value = saved }
-            awaitChecked(file.filename)
+            awaitChecked(path)
             assertNull(find("Add"))
-            click(file.filename)
+            click(path)
             assertEquals(PortablePlaylistEdit.Remove(saved, 1), submitted.get())
             instrumentation.runOnMainSync { portable.value = file }
-            awaitChecked(file.filename, expected = false)
+            awaitChecked(path, expected = false)
             assertTrue(checkbox("Alpha").isChecked)
 
             val repeated = saved.copy(document = saved.document.append("song.wav"),
                 trackIds = saved.trackIds + target)
             instrumentation.runOnMainSync { portable.value = repeated }
-            awaitChecked(file.filename)
-            click(file.filename)
+            awaitChecked(path)
+            click(path)
             assertEquals(PortablePlaylistEdit.Remove(repeated, 2), submitted.get())
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
