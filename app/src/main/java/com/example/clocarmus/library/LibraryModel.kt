@@ -43,7 +43,7 @@ internal data class LibrarySnapshot(
     val summary: ScanSummary = ScanSummary(), val ready: Boolean = false,
     val folderFilter: FolderFilter = FolderFilter(),
     val filterFolders: List<FilterFolder> = emptyList(),
-    val portablePlaylists: List<PortablePlaylist> = emptyList()
+    val portablePlaylists: List<IndexedPlaylist> = emptyList()
 ) {
     constructor(
         records: List<LibraryRecord>, playlists: PlaylistLibrary = PlaylistLibrary(),

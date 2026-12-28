@@ -51,11 +51,11 @@ internal fun scrollbarPillLength(track: Float, viewport: Int, maximum: Int, mini
 internal fun BrowserScrollbar(
     grid: PlayerGrid, scroll: LazyListState, geometry: BrowserListGeometry,
     viewport: Int, titles: List<String>, searchName: String, top: Float,
-    showAlphabetIndicator: Boolean, enabled: Boolean = true, height: Float = 708f
+    showAlphabetIndicator: Boolean, enabled: Boolean = true, height: Float = 708f, centerX: Float = 932f
 ) {
     val maximum = geometry.maximum(viewport)
     val pixels = { geometry.pixels(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset) }
-    PlayerScrollbar(grid, pixels, maximum, viewport, top, height,
+    PlayerScrollbar(grid, pixels, maximum, viewport, top, height, centerX,
         label = searchName, titles = titles, showAlphabetIndicator = showAlphabetIndicator,
         scrolling = scroll.isScrollInProgress, enabled = enabled) { value ->
         val target = geometry.position(value)

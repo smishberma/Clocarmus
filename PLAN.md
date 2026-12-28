@@ -16,6 +16,25 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Drag and Drop to Reorder Pinned Dock Apps
+
+Agreed 2026-12-28 · Implemented.
+
+- Long-press a pinned icon in the dock to reveal **Drag and drop** directly below **Unpin**. Use the existing app options button style. Offer this action only when options opened from the dock.
+- Selecting **Drag and drop** closes the options panel and replaces the app drawer Search bar with **Done**. Pause the drawer inactivity timer and disable app launches and the drawer menu throughout editing.
+- Drag any dock icon directly. Lift it slightly and slide neighboring icons aside as it approaches. The icons slide back if the drag reverses. On drop, settle the icon into the nearest slot on the current page. Keep icons packed in one continuous order, four per page. Holding a dragged icon near the left or right dock edge turns pages in that direction, allowing several page crossings in one drag.
+- Each drop previews the revised order. **Done** saves all moves together. The drawer Back button and Android Back discard all moves from this editing session. Both exits restore Search, normal drawer interactions and a fresh inactivity interval.
+- Preserve saved component identities, including unavailable placeholders. Keep new pins at the end and close gaps after removal. Verify cross-page moves with nine pins, cancellation after several drops, persistence after Done and restart, and independent alphabetical grid order.
+
+On `headunit_a6` (API 23), the nine-pin test crossed two page boundaries in each
+direction, including a drag of an unavailable pin. It verified both Back
+controls, Done, and the alphabetical app grid. The installed app stayed in
+editing past the inactivity interval, restarted the timer after Done, and kept
+the revised order after a process restart. Captures and test logs are in
+`build/visual-comparison/dock-reorder/`.
+The drag preview test also verifies that a neighboring icon moves before the
+slot midpoint and slides back while the drag is still held.
+
 ### Portable Playlists on All Storage and Export Playlist
 
 Agreed 2026-12-27 · Implemented. This replaces the USB-only discovery and creation rules in the December 26 feature.
@@ -207,7 +226,7 @@ Agreed 2026-12-09 · Implemented. This design supersedes the earlier drawer layo
 - Tapping the active menu button, pressing Back or tapping anywhere outside the menu dismisses it and restores the same drawer page. An outside tap on an interactive control also performs its usual action. In particular, Search opens its dialog in one tap and dismissing the dialog returns to the grid. The dock stays visible and accepts taps, long-presses and horizontal swipes while the menu is open.
 - Show smaller app icons with names in four columns and three rows, up to twelve apps per page. Preserve alphabetical ordering, vertical drawer paging, the existing drawer page indicator behavior and app long-press actions.
 - Keep the dock below the grid across drawer pages. Remove the Pinned heading and pin glyph. Show up to four unlabeled app icons per horizontal dock page in a single fixed-height row. Show a dock page indicator only when more than four pins are saved. The December 10 follow-up specifies the empty dock and placeholder states.
-- Remove the saved-pin limit and its message. Preserve existing pins, oldest-pinned-first order, alphabetical copies and shared Pin/Unpin state. Verify persistence beyond six pins and independent dock paging across at least three pages.
+- Remove the saved-pin limit and its message. Preserve existing pins, saved dock order, alphabetical copies and shared Pin/Unpin state. Verify persistence beyond six pins and independent dock paging across at least three pages.
 
 Validated on `headunit_a6` (API 23) with nine pins added through the UI and three dock pages swiped with the menu open. Checks covered restart persistence, shared Unpin state, Back and outside-tap dismissal, one-tap Search, refresh page preservation and clamping, and right-hand-drive placement. On `headunit_a10` (API 29), nine saved pins loaded in order, and Unpin persisted after restart. Captures are in `build/visual-comparison/drawer-redesign/`. Physical head-unit validation remains pending.
 
@@ -1034,9 +1053,9 @@ Implementation (2026-11-16): fixed drawer-specific SVG actions, page-one opening
 
 ##### Pinned apps
 
-- Persist pins across app/process restarts by component identity. Order the dock oldest-pinned first. Pinned apps also keep their alphabetical grid positions and share the same Pin/Unpin state.
+- Persist pins and their confirmed dock order across app/process restarts by component identity. Start with the existing saved order and append new pins. Pinned apps also keep their alphabetical grid positions and share the same Pin/Unpin state.
 - Show the centered empty-dock message when there are zero saved pins. Show one row of up to four icons per horizontal page below the grid, with page dots when there are multiple dock pages.
-- Long-pressing either copy of a pinned app shows Unpin. Pin/Unpin applies immediately, dismisses the options/search flow, and returns to page one so the change is visible. No manual pin reordering is included.
+- Long-pressing either copy of a pinned app shows Unpin. Pin/Unpin applies immediately, dismisses the options/search flow, and returns to page one. Dock options also offer **Drag and drop**.
 - Retain pins for temporarily disabled or unavailable apps, show placeholders in their saved positions, and restore their icons when they become launchable again. A failed refresh or missing discovery result alone is not confirmation of uninstall. App updates must not be treated as uninstallations.
 
 ##### Search popup
@@ -1128,6 +1147,7 @@ Agreed on 2026-11-09. Existing demo interfaces remain applicable; transactional 
 - Playlist edits/deletion leave an existing queue snapshot unchanged. A future shuffled Repeat All session uses updated membership when the source playlist exists. If that playlist was deleted, use the retained collection snapshot until another collection is selected; do not silently substitute the entire library or recreate the deleted playlist. Preserve that snapshot independently of temporary queue edits and exclude unavailable/removed library tracks under the existing library/playback rules. Recreating a playlist with the same name does not restore its former identity.
 - Keep one shared Favorites collection, ordered newest-favorited first. Removing and re-adding a favorite gives it a new timestamp and moves it to the top. Membership changes never affect playback.
 - Retained unavailable tracks can be added to or removed from custom playlists and Favorites. Availability restrictions on playback must not disable metadata-only membership management. These actions do not restore audio access.
+- Playlist detail screens display unavailable track rows at 50% opacity, including unresolved entries in file-backed playlists.
 - Manage playlists checkboxes apply changes immediately without Save or membership-removal confirmation. Persist playlist/Favorites edits transactionally. If saving fails, retain the last successfully saved state and show an error rather than reporting success for a change that disappears on restart. Keep the UI responsive while saving; any pending presentation must resolve to committed state, not false success.
 - Recently added holds 50 distinct tracks, newest initial-import time first. Unchanged rescans, reconnections, and identity-preserving moves do not reset import time. Explicit deletion/re-import follows the library identity rules.
 - Recently played holds 50 distinct tracks, newest playback start first. Count actual new playback starts, including explicit replays and every Repeat One iteration, moving the track to the top without duplicates. Ordinary pause/resume, seeks within a track, failed starts, unavailable selections, and paused restoration do not count. Detect actual playback iterations rather than equating every playing-state callback with a new start.
@@ -1646,7 +1666,7 @@ Implementation checks (2026-11-27): debug/test APK builds, lint and offline/API 
 
 - Compare the December drawer references with zero, one, four, five, and nine visible pins. Verify three horizontal dock pages alongside independent vertical grid paging and fixed Search, menu, and Back controls. Verify menu dismissal and dock interactions in both pane arrangements.
 - Open from a later page and verify every new drawer opening starts at page one, with or without pins. Refresh in an already open drawer preserves/clamps its page.
-- Pin at least nine apps in a known order, restart, and verify oldest-first persistence, continued alphabetical copies, and shared Unpin state. Unpin returns to the first grid page and clamps the dock page if necessary.
+- Pin at least nine apps in a known order, reorder across pages, tap Done and restart. Verify the confirmed order, continued alphabetical copies, and shared Unpin state. Unpin returns to the first grid page and clamps the dock page if necessary.
 - With five saved pins, disable one and verify its placeholder keeps its slot and the second page stays reachable. Check the tap message and long-press Unpin action. Re-enable the app and verify its icon returns in place. Also check an all-placeholder dock and the empty message after removing the last pin. Confirm uninstall removes its pin. Failed discovery and app updates preserve saved pins.
 - Verify app-name search filters immediately regardless of case, includes each pinned/unpinned app once, shows all apps for empty input, and displays “No apps found” for no matches. Check automatic keyboard opening, Clear, Close/query reset, and keyboard-first Android Back.
 - Verify long-press never launches an app, both grid copies and search use the same app options, Close/Back unwind one level, and blank-space taps do not dismiss. Pin/Unpin exits the popup/search flow to page one.

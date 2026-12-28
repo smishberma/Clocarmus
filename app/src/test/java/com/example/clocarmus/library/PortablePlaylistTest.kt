@@ -6,6 +6,54 @@ import org.junit.Test
 import java.nio.charset.Charset
 
 class PortablePlaylistTest {
+    @Test fun identifiesPlaylistFilesByCaseInsensitiveExtension() {
+        assertTrue(isPlaylistFile("trip.m3u"))
+        assertTrue(isPlaylistFile("trip.live.M3U8"))
+        assertTrue(isPlaylistFile(".m3u8"))
+        assertFalse(isPlaylistFile("song.mp3"))
+        assertFalse(isPlaylistFile("m3u8"))
+        assertFalse(isPlaylistFile("trip.m3u8.bak"))
+        assertFalse(isPlaylistFile("trip.m3u "))
+    }
+
+    @Test fun indexesMillionShortEntriesAndKeepsRepeatedOccurrencesCompact() {
+        val bytes = "a.mp3\n".repeat(1_000_000).toByteArray()
+        val document = PlaylistDocument.parse(bytes, "large.m3u8")
+        assertEquals(1_000_000, document.paths.size)
+        assertEquals("a.mp3", document.paths.last())
+        val root = PlaylistRoot("music", emptyList())
+        val index = PlaylistPaths(listOf(PlaylistTrackPath(root, listOf("a.mp3"), "song")))
+        val ids = index.membership(document, root, emptyList())
+        assertEquals(1_000_000, ids.size)
+        assertEquals("song", ids[500_000])
+        assertEquals(999_999, ids.lastIndexOf("song"))
+        val output = java.io.ByteArrayOutputStream()
+        java.io.ObjectOutputStream(output).use { it.writeObject(ids) }
+        assertTrue(output.size() < 1024)
+    }
+
+    @Test fun compactMembershipPreservesRunBoundariesAndUnresolvedPositions() {
+        val expected = listOf(null, null, "a", "a", "a", null, "b", "b", "a", "a")
+        val ids = PlaylistMembership.from(expected)
+        assertEquals(expected, ids)
+        assertEquals(5, ids.lastIndexOf(null))
+        assertEquals(9, ids.lastIndexOf("a"))
+        assertEquals(-1, ids.lastIndexOf("missing"))
+        assertTrue("b" in ids)
+        assertEquals(emptyList<String?>(), PlaylistMembership.from(emptyList()))
+    }
+
+    @Test fun compactEditsPreserveUtf16MetadataCommentsAndMixedEndings() {
+        val raw = "#header\r\n#EXTGRP:g\n#EXTINF:1,x\na.wav\n# gap\r\nb.wav\r\nc.wav"
+        fun encoded(text: String) = byteArrayOf(-1, -2) + text.toByteArray(Charsets.UTF_16LE)
+        val parsed = PlaylistDocument.parse(encoded(raw), "road.m3u")
+        assertArrayEquals(encoded(raw), parsed.bytes())
+        assertArrayEquals(encoded("#header\r\nb.wav\r\n# gap\r\nc.wav\r\n#EXTGRP:g\n#EXTINF:1,x\na.wav"),
+            parsed.move(0, 2).bytes())
+        assertArrayEquals(encoded("#header\r\n# gap\r\nb.wav\r\nc.wav"), parsed.remove(0).bytes())
+        assertArrayEquals(encoded(raw + "\r\nd.wav"), parsed.append("d.wav").bytes())
+    }
+
     @Test fun preservesBomLineEndingsAndMetadataWhileEditingIndividualOccurrences() {
         val original = "\uFEFF#EXTM3U\r\n#EXTINF:10,First\r\n..\\A.mp3\r\n#EXTINF:20,Second\r\n..\\A.mp3\r\nmissing.mp3"
         val parsed = PlaylistDocument.parse(original.toByteArray(), "trip.m3u8")

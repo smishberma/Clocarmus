@@ -1077,6 +1077,27 @@ class PlaybackTest : InstrumentationTestCase() {
         await { PlaybackStore(context).load()?.shuffleSession?.generated == nextPass.entries.map { it.trackId } }
     }
 
+    fun testOversizedPortablePlaylistKeepsPlaybackAndSkipsQueueAllocation() {
+        val first = library.state.value.tracks.first().id
+        main { controller.selectCollection(listOf(first), first) }
+        await { controller.playingState.value && controller.positionState.value > .25f }
+        val ids = object : AbstractList<String>() {
+            override val size = 1_398_101
+            override fun get(index: Int): String = error("Oversized playlist entries should never be accessed")
+        }
+        val source = ShuffleCollection(kind = "snapshot", token = "usb:large")
+        main {
+            val before = controller.queueState.value
+            controller.selectPlaylistOccurrence(ids, ids.lastIndex, source) { fail("Unexpected selection") }
+            assertTrue(controller.notice.orEmpty().contains("25,000"))
+            controller.dismissNotice()
+            assertFalse(controller.shuffleAll(ids, source))
+            assertTrue(controller.notice.orEmpty().contains("25,000"))
+            assertSame(before, controller.queueState.value)
+            assertTrue(controller.playingState.value)
+        }
+    }
+
     fun testPlaylistShuffleScopeAndExactDuplicateSelection() {
         val (first, second) = library.state.value.tracks.map { it.id }
         runBlocking {

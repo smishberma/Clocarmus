@@ -155,6 +155,8 @@ search panel fits the artwork to its current bounds as the keyboard opens or clo
 first panel decodes the bitmap in the background and shows a solid surface until
 it is ready. The app reuses the decoded bitmap across panel openings. The other
 redesigned assets import as vectors.
+The Browse panel on Artist, Album, and Genre detail screens uses the same
+artwork, cropped to keep the upper-right highlight within its wide, rounded bounds.
 Use `scripts/compare-main-player.py --screen collections-custom --install`
 to compare against the [redesign mockup](screens/track-collections/re-design/track-collections-redesign.png).
 

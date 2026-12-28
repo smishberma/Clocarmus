@@ -117,3 +117,14 @@ the selected year, keeping searches and scroll positions independent.
 
 Browser Search and the drawer’s Search apps control share the Menu Settings
 gear’s center within their respective panes.
+
+Long-press a pinned dock icon and choose **Drag and drop** to edit the dock.
+The drawer shows **Done** in place of Search, suspends its inactivity timer, and
+disables app launches and the menu. Drag an icon directly and hold it near
+either dock edge to turn pages. Neighboring icons slide aside as the lifted icon
+approaches and slide back if the drag reverses. Dropping settles the icon into
+the nearest slot on the current page. The order remains continuous across pages
+of four pins. **Done** saves the order of the component IDs, including
+unavailable pins. The drawer Back button and Android Back discard the draft.
+Both exits restore normal drawer controls and start a fresh inactivity interval.
+The installed-app grid keeps its separate alphabetical order.

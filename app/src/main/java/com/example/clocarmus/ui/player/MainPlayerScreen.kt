@@ -211,6 +211,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     var pendingPlaylistLibrary by remember { mutableStateOf<PlaylistLibrary?>(null) }
     val playlistWriteMutex = remember { kotlinx.coroutines.sync.Mutex() }
     val playlistLibrary = if (fixture) previewPlaylistLibrary else pendingPlaylistLibrary ?: librarySnapshot.playlists
+    val membershipInputs = MembershipInputs(playlistLibrary, portablePlaylists)
+    val membership = rememberPlaylistMembership(membershipInputs)
     val editPlaylists: ((PlaylistLibrary) -> PlaylistLibrary) -> Unit = { edit ->
         if (fixture) previewPlaylistLibrary = edit(previewPlaylistLibrary)
         else {
@@ -528,11 +530,11 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
 
     val selectPlaylistOccurrence: (List<TrackMenuEntry>, Int, ShuffleCollection) -> Unit = { tracks, index, source ->
         val selectedStack = browserStack
-        playback?.selectPlaylistOccurrence(tracks.map { it.id }, index, source) {
+        playback?.selectPlaylistOccurrence(tracks.trackIdView(), index, source) {
             if (browserStack === selectedStack) browsingReturn.trackSelected()
         }
     }
-    val shuffleTracks: (List<TrackMenuEntry>, ShuffleCollection, TrackBrowserResults?) -> Unit = { tracks, source, results ->
+    val shuffleTracks: (List<TrackMenuEntry>, ShuffleCollection, TrackBrowserResults?) -> Unit = shuffle@{ tracks, source, results ->
         if (fixture) {
             val first = tracks.filter { it.available }.random()
             shuffle = true
@@ -541,7 +543,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             playing = true
             recordDemoStart(first)
         } else if (results != null) playback!!.shuffleAll(results, source)
-        else playback!!.shuffleAll(tracks.map { it.id }, source)
+        else if (!playback!!.shuffleAll(tracks.trackIdView(), source)) return@shuffle
         returnToPlayer()
     }
 
@@ -765,11 +767,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 }
                             }
                             if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
-                                val showsMembership = if (collectionsOpen || selectedTrackId == null) false else
-                                    remember(selectedTrackId, playlistLibrary.favorites, playlistLibrary.custom, portablePlaylists) {
-                                        playlistLibrary.hasMembership(selectedTrackId) ||
-                                            portablePlaylists.any { selectedTrackId in it.trackIds }
-                                    }
+                                val showsMembership = !collectionsOpen && selectedTrackId != null &&
+                                    membership?.contains(selectedTrackId) == true
                                 AssetButton("Manage playlists", when {
                                     collectionsOpen -> R.drawable.collections_playlist_button_toggle_on
                                     showsMembership -> R.drawable.collections_track_present_in_playlists
@@ -851,14 +850,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 PlayerLabel(duration?.let(::formatPosition) ?: "--:--", grid.place(741f, 914f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterEnd)
                             }
                             if (displayed.root == PlayerPaneRoot.COLLECTIONS) {
-                                TrackCollectionsPopup(grid, playlistLibrary, displayed.collectionTrack!!,
+                                TrackCollectionsPopup(grid, membership, displayed.collectionTrack!!,
                                     onToggle = { id ->
                                         if (displayed.collectionTrack in tracksById) updatePlaylists(playlistLibrary.toggleMembership(id, displayed.collectionTrack, System.currentTimeMillis()))
                                         else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                     }, onCreate = {
                                         if (displayed.collectionTrack in tracksById) { collectionDraft = ""; collectionNaming = true }
                                         else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
-                                    }, onClose = closeCollections, portablePlaylists = portablePlaylists,
+                                    }, onClose = closeCollections, current = membership?.inputs == membershipInputs,
                                     portableActions = portableActions)
                             }
                         }
@@ -914,14 +913,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             })
                         if (overlay?.collections == true) PlayerBackButton(grid, closeOptions)
                         if (overlay?.collections == true) {
-                            TrackCollectionsPopup(grid, playlistLibrary, overlay.trackId,
+                            TrackCollectionsPopup(grid, membership, overlay.trackId,
                                 onToggle = { id ->
                                     if (overlay.trackId in tracksById) updatePlaylists(playlistLibrary.toggleMembership(id, overlay.trackId, System.currentTimeMillis()))
                                     else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                 }, onCreate = {
                                     if (overlay.trackId in tracksById) { collectionDraft = ""; collectionNaming = true }
                                     else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
-                                }, onClose = closeCollections, portablePlaylists = portablePlaylists,
+                                }, onClose = closeCollections, current = membership?.inputs == membershipInputs,
                                 portableActions = portableActions)
                         }
                     }

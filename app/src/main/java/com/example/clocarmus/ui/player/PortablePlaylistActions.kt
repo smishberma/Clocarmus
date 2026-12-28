@@ -16,7 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import com.example.clocarmus.library.LocalLibrary
-import com.example.clocarmus.library.PortablePlaylist
+import com.example.clocarmus.library.IndexedPlaylist
 import com.example.clocarmus.library.PortablePlaylistEdit
 import com.example.clocarmus.library.PortablePlaylistFiles
 import com.example.clocarmus.ui.startup.OnboardingFolder
@@ -28,15 +28,16 @@ import kotlinx.coroutines.withContext
 internal class PortablePlaylistActions(
     val folders: List<OnboardingFolder>, val busy: Boolean,
     val export: ((id: String, name: String) -> Unit)? = null,
+    val paths: suspend (IndexedPlaylist) -> List<String>? = { null },
     val submit: (PortablePlaylistEdit) -> Unit
 )
 
-internal fun PortablePlaylist.fileLocation(folders: List<OnboardingFolder>): String {
+internal fun IndexedPlaylist.fileLocation(folders: List<OnboardingFolder>): String {
     val folder = folders.firstOrNull { it.uri == source }?.name
     return (listOfNotNull(folder) + directory.names + filename).joinToString("/")
 }
 
-internal fun PortablePlaylist.fileCaption(folders: List<OnboardingFolder>): String {
+internal fun IndexedPlaylist.fileCaption(folders: List<OnboardingFolder>): String {
     val path = fileLocation(folders)
     return if (available) path else "Unavailable · $path"
 }
@@ -145,7 +146,7 @@ internal fun rememberPortablePlaylistActions(repository: LocalLibrary): Portable
             confirmButton = { TextButton(onClick = { exportMessage = null }) { Text("OK") } })
     }
     val blocked = busy || permissionRequest != null || pendingPicker != null || pendingExport != null
-    return PortablePlaylistActions(folders, blocked, export = { id, name ->
+    return PortablePlaylistActions(folders, blocked, paths = repository::playlistPaths, export = { id, name ->
         if (!blocked) {
             pendingExport = id
             val stem = name.map { if (it < ' ' || it in "<>:\"/\\|?*") '_' else it }.joinToString("").trim()

@@ -8,10 +8,37 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppDrawerTest {
+    @Test fun dockTargetUsesTheNearestSlotAndClampsToTheCurrentPage() {
+        assertEquals(0, dockReorderTarget(0, 225f, 9))
+        assertEquals(1, dockReorderTarget(0, 226f, 9))
+        assertEquals(1, dockReorderTarget(0, 439f, 9))
+        assertEquals(2, dockReorderTarget(0, 440f, 9))
+        assertEquals(7, dockReorderTarget(1, 860f, 9))
+        assertEquals(8, dockReorderTarget(2, 860f, 9))
+        assertEquals(0, dockReorderTarget(0, 0f, 9))
+    }
+
+    @Test fun savingDraftKeepsUnavailableIdentitiesAndReconcilesPinChangesDuringEditing() {
+        val initial = (1..9).map { "package/$it" }
+        val catalog = DrawerCatalog().apply { loadPins(initial) }
+        val draft = movedRowPreview(initial, 0, 8)
+        assertEquals(initial, catalog.pins)
+        assertTrue(catalog.pinWrites.tryReceive().isFailure)
+
+        catalog.unpin("package/3")
+        catalog.togglePin("package/new")
+        catalog.savePinOrder(draft)
+
+        val expected = draft - "package/3" + "package/new"
+        assertEquals(expected, catalog.pins)
+        assertEquals(expected, catalog.pinWrites.tryReceive().getOrThrow())
+    }
+
     @Test fun gridAndDockPageRangesCoverEveryEntryInOrder() {
         for (capacity in listOf(DRAWER_APPS_PER_PAGE, DRAWER_PINS_PER_PAGE)) {
             for (size in 0..40) {

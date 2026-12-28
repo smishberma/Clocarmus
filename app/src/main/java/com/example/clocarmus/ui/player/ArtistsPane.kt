@@ -5,7 +5,6 @@ import com.example.clocarmus.playback.shuffle.ShuffleCollection
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -18,7 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -166,17 +164,6 @@ internal fun ObserveBrowserScroll(scroll: LazyListState, inactivity: BrowsingRet
 }
 
 @Composable
-internal fun ObserveBrowserScroll(scroll: androidx.compose.foundation.ScrollState, inactivity: BrowsingReturnInactivity) {
-    LaunchedEffect(scroll, inactivity) {
-        snapshotFlow { scroll.isScrollInProgress }.collect { inactivity.setScrolling(it) }
-    }
-    LaunchedEffect(scroll, inactivity) {
-        snapshotFlow { scroll.value }.collect { inactivity.interaction() }
-    }
-    DisposableEffect(inactivity) { onDispose { inactivity.setScrolling(false) } }
-}
-
-@Composable
 internal fun ArtistDetailPane(grid: PlayerGrid, name: String, onBack: () -> Unit,
                              onPlayAll: () -> Unit, onTracks: () -> Unit, onAlbums: () -> Unit,
                              album: Boolean = false, onSearch: (() -> Unit)? = null,
@@ -197,7 +184,9 @@ internal fun ArtistDetailPane(grid: PlayerGrid, name: String, onBack: () -> Unit
             null, gridLocal(grid, 75f, 21f, 130f, 130f))
         PlayerLabel(if (album) "PLAY ALBUM" else "PLAY ALL", gridLocal(grid, 0f, 177f, 280f, 54f), 34f * grid.scale, bold = true)
     }
-    Box(grid.place(40f, 636f, 916f, 354f).clip(RoundedCornerShape((66f * grid.scale).dp)).background(Color(0xff333333)))
+    CroppedGradientPanelBackground(
+        grid.place(40f, 636f, 916f, 354f).clip(RoundedCornerShape((66f * grid.scale).dp))
+    )
     PlayerLabel("BROWSE", grid.place(60f, 651f, 880f, 60f), 40f * grid.scale, bold = true)
     if (genre) {
         ArtistBrowseButton(grid, "Tracks", R.drawable.menu_all_tracks, R.drawable.menu_all_tracks_pressed, 18f, onTracks)

@@ -7,64 +7,42 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.util.Locale
 
-internal fun isPlaylistFile(name: String) = name.substringAfterLast('.', "").lowercase(Locale.ROOT) in setOf("m3u", "m3u8")
+internal fun isPlaylistFile(name: String) =
+    name.endsWith(".m3u", ignoreCase = true) || name.endsWith(".m3u8", ignoreCase = true)
+
+private fun ByteArray.startsWithBytes(vararg signature: Int) =
+    signature.indices.all { it < size && this[it].toInt() and 255 == signature[it] }
+
+internal fun ByteArray.hasUtf8PlaylistBom() = startsWithBytes(0xEF, 0xBB, 0xBF)
 
 internal data class PlaylistLine(val text: String, val ending: String) : Serializable
 internal data class PlaylistBlock(val lines: List<PlaylistLine>, val path: String? = null) : Serializable
 internal data class PlaylistDocument(
     val blocks: List<PlaylistBlock>, val encoding: String, val bom: List<Byte>, val newline: String
 ) : Serializable {
-    val paths get() = blocks.mapNotNull { it.path }
+    // Keep the serialized schema-2 fields and method signatures for migration.
+    private val compact get() = blocks as PlaylistBlocks
+    val paths: List<String> get() = compact.paths
 
-    fun append(path: String): PlaylistDocument {
-        val ending = if (blocks.lastOrNull()?.lines?.lastOrNull()?.ending == "") "" else newline
-        return copy(blocks = blocks + PlaylistBlock(listOf(PlaylistLine(path, ending)), path.removeSurrounding("\"")))
-    }
-
-    fun remove(index: Int): PlaylistDocument {
-        val remaining = blocks.toMutableList().apply { removeAt(blockIndex(index)) }
-        return withOrder(remaining)
-    }
-
-    fun move(from: Int, to: Int): PlaylistDocument {
-        val positions = blocks.indices.filter { blocks[it].path != null }
-        val entries = positions.map(blocks::get).toMutableList()
-        entries.add(to, entries.removeAt(from))
-        val result = blocks.toMutableList()
-        positions.forEachIndexed { index, position -> result[position] = entries[index] }
-        return withOrder(result)
-    }
-
-    private fun withOrder(result: MutableList<PlaylistBlock>): PlaylistDocument {
-        if (result.isNotEmpty()) {
-            val lastEnding = blocks.last().lines.last().ending
-            val last = result.last()
-            result[result.lastIndex] = last.copy(lines = last.lines.dropLast(1) + last.lines.last().copy(ending = lastEnding))
-        }
-        return copy(blocks = result)
-    }
+    fun append(path: String) = copy(blocks = PlaylistBlocks(compact.appendPath(path)))
+    fun remove(index: Int) = copy(blocks = PlaylistBlocks(compact.reorder(index, null)))
+    fun move(from: Int, to: Int) = copy(blocks = PlaylistBlocks(compact.reorder(from, to)))
 
     fun bytes(): ByteArray {
-        val lines = blocks.flatMap { it.lines }
-        val text = buildString {
-            lines.forEachIndexed { index, line ->
-                append(line.text)
-                append(line.ending.ifEmpty { if (index < lines.lastIndex) newline else "" })
-            }
+        val text = (blocks as? PlaylistBlocks)?.text ?: buildString {
+            // Old snapshots contain the original parsed lines, including comments.
+            for (block in blocks) for (line in block.lines) append(line.text).append(line.ending)
         }
         val encoded = Charset.forName(encoding).newEncoder().encode(CharBuffer.wrap(text))
         return bom.toByteArray() + ByteArray(encoded.remaining()).also { encoded.get(it) }
     }
 
-    private fun blockIndex(entry: Int) = blocks.indices.filter { blocks[it].path != null }[entry]
-
     companion object {
         fun parse(bytes: ByteArray, filename: String): PlaylistDocument {
-            fun starts(vararg signature: Int) = signature.indices.all { it < bytes.size && bytes[it].toInt() and 255 == signature[it] }
             val (firstEncoding, bomSize) = when {
-                starts(0xEF, 0xBB, 0xBF) -> "UTF-8" to 3
-                starts(0xFF, 0xFE) -> "UTF-16LE" to 2
-                starts(0xFE, 0xFF) -> "UTF-16BE" to 2
+                bytes.hasUtf8PlaylistBom() -> "UTF-8" to 3
+                bytes.startsWithBytes(0xFF, 0xFE) -> "UTF-16LE" to 2
+                bytes.startsWithBytes(0xFE, 0xFF) -> "UTF-16BE" to 2
                 else -> "UTF-8" to 0
             }
             fun decode(encoding: String) = Charset.forName(encoding).newDecoder()
@@ -77,36 +55,8 @@ internal data class PlaylistDocument(
                 catch (_: CharacterCodingException) { decode("ISO-8859-1") to "ISO-8859-1" }
             }
             require('\u0000' !in text) { "Unsupported playlist encoding" }
-            val blocks = mutableListOf<PlaylistBlock>()
-            val metadata = mutableListOf<PlaylistLine>()
-            var newline: String? = null
-            var start = 0
-            val endings = Regex("\\r\\n|\\r|\\n")
-            fun line(body: String, ending: String) {
-                val raw = PlaylistLine(body, ending)
-                val trimmed = body.trim()
-                when {
-                    trimmed.startsWith("#EXTINF:", true) || trimmed.startsWith("#EXTVLCOPT:", true) ||
-                        trimmed.startsWith("#EXTGRP:", true) -> metadata += raw
-                    trimmed.isEmpty() || trimmed.startsWith("#") -> {
-                        metadata.forEach { blocks += PlaylistBlock(listOf(it)) }
-                        metadata.clear()
-                        blocks += PlaylistBlock(listOf(raw))
-                    }
-                    else -> {
-                        blocks += PlaylistBlock(metadata.toList() + raw, trimmed.removeSurrounding("\""))
-                        metadata.clear()
-                    }
-                }
-            }
-            for (match in endings.findAll(text)) {
-                line(text.substring(start, match.range.first), match.value)
-                if (newline == null) newline = match.value
-                start = match.range.last + 1
-            }
-            if (start < text.length) line(text.substring(start), "")
-            metadata.forEach { blocks += PlaylistBlock(listOf(it)) }
-            return PlaylistDocument(blocks, encoding, bytes.take(bomSize), newline ?: "\n")
+            val blocks = PlaylistBlocks(text)
+            return PlaylistDocument(blocks, encoding, bytes.take(bomSize), blocks.newline)
         }
     }
 }
@@ -116,6 +66,7 @@ internal data class PlaylistDocument(
 // Retain the persisted prefix for files already indexed by earlier versions.
 internal fun portablePlaylistId(location: String) = "usb:$location"
 
+/** Schema-2 serialized payload. Runtime snapshots use IndexedPlaylist. */
 internal data class PortablePlaylist(
     val source: String, val uri: String, val location: String, val filename: String,
     val directory: LibraryPath, val document: PlaylistDocument, val trackIds: List<String?>,
@@ -239,11 +190,11 @@ private fun looksLikeInterruptedWrite(current: ByteArray, original: ByteArray, i
 }
 
 internal sealed interface PortablePlaylistEdit {
-    val playlist: PortablePlaylist
+    val playlist: IndexedPlaylist
     val source get() = playlist.source
-    data class Add(override val playlist: PortablePlaylist, val trackId: String) : PortablePlaylistEdit
-    data class Remove(override val playlist: PortablePlaylist, val index: Int) : PortablePlaylistEdit
-    data class Move(override val playlist: PortablePlaylist, val from: Int, val to: Int) : PortablePlaylistEdit
-    data class Delete(override val playlist: PortablePlaylist) : PortablePlaylistEdit
-    data class Restore(override val playlist: PortablePlaylist) : PortablePlaylistEdit
+    data class Add(override val playlist: IndexedPlaylist, val trackId: String) : PortablePlaylistEdit
+    data class Remove(override val playlist: IndexedPlaylist, val index: Int) : PortablePlaylistEdit
+    data class Move(override val playlist: IndexedPlaylist, val from: Int, val to: Int) : PortablePlaylistEdit
+    data class Delete(override val playlist: IndexedPlaylist) : PortablePlaylistEdit
+    data class Restore(override val playlist: IndexedPlaylist) : PortablePlaylistEdit
 }

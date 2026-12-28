@@ -80,7 +80,10 @@ private inline fun <T> ContentResolver.optionalColumn(
     null
 }
 
-internal data class PlaylistFile(val uri: Uri, val location: String, val name: String, val directory: LibraryPath) {
+internal data class PlaylistFile(
+    val uri: Uri, val location: String, val name: String, val directory: LibraryPath,
+    val size: Long = -1, val modified: Long = 0
+) {
     val id get() = portablePlaylistId(location)
 }
 
@@ -89,7 +92,7 @@ internal interface PortablePlaylistAccess {
     fun read(uri: Uri): ByteArray
     fun export(uri: Uri, bytes: ByteArray)
     fun delete(uri: Uri)
-    fun write(uri: Uri, expected: ByteArray, bytes: ByteArray, beforeWrite: () -> Unit)
+    suspend fun write(uri: Uri, expected: ByteArray, bytes: ByteArray, beforeWrite: suspend () -> Unit)
 }
 
 internal class PortablePlaylistFiles(private val context: Context) : PortablePlaylistAccess {
@@ -127,7 +130,7 @@ internal class PortablePlaylistFiles(private val context: Context) : PortablePla
         check(DocumentsContract.deleteDocument(resolver, uri)) { "Could not delete the playlist file" }
     }
 
-    override fun write(uri: Uri, expected: ByteArray, bytes: ByteArray, beforeWrite: () -> Unit) {
+    override suspend fun write(uri: Uri, expected: ByteArray, bytes: ByteArray, beforeWrite: suspend () -> Unit) {
         check(bytes.size <= MAX_PLAYLIST_BYTES) { "Playlist file is too large" }
         val descriptor = resolver.openFileDescriptor(uri, "rw") ?: throw IOException("Playlist file is read-only or unavailable")
         descriptor.use {
@@ -168,5 +171,24 @@ internal fun playlistTrackPaths(records: List<LibraryRecord>, sources: Set<Strin
         if (record.availability != Availability.AVAILABLE) emptyList() else record.paths.mapNotNull { path ->
             roots[path.source]?.let { PlaylistTrackPath(it, path.names + record.filename, record.id) }
         }
+    }
+}
+
+/** Shared by scans and edits until the record list or accessible grants change. */
+internal class PlaylistResolver(
+    private val records: List<LibraryRecord>, private val sources: Set<String>
+) {
+    private val index by lazy { PlaylistPaths(playlistTrackPaths(records, sources)) }
+
+    fun matches(records: List<LibraryRecord>, sources: Set<String>) =
+        this.records === records && this.sources == sources
+
+    fun membership(document: PlaylistDocument, directory: LibraryPath) =
+        index.membership(document, playlistRoot(directory.source), directory.names)
+
+    fun reference(directory: LibraryPath, track: LibraryRecord?): String? {
+        if (track == null) return null
+        val paths = playlistTrackPaths(listOf(track), sources)
+        return index.relative(playlistRoot(directory.source), directory.names, track.id, paths)
     }
 }

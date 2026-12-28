@@ -23,6 +23,9 @@ import java.util.concurrent.atomic.AtomicLong
 /** One process session. Activities only edit these command states; the service hosts audio. */
 internal interface PlaybackHost { fun publish() }
 
+// Each playable occurrence needs space in the queue, shuffle state and durable checkpoint.
+internal const val MAX_PORTABLE_PLAYLIST_QUEUE_SIZE = 25_000
+
 internal class PlaybackController(
     private val app: Context,
     private val library: com.example.clocarmus.library.LocalLibrary = (app.applicationContext as ClocarmusApplication).library,
@@ -436,6 +439,7 @@ internal class PlaybackController(
     fun selectPlaylistOccurrence(
         ids: List<String>, index: Int, source: ShuffleCollection, onSelected: () -> Unit
     ) {
+        if (!canQueuePortablePlaylist(ids.size)) return
         startCollectionSelection(source, onSelected = onSelected) { snapshot, shuffled ->
             prepareSelectedQueue(ids, ids[index], snapshot, shuffled, index)
         }
@@ -539,8 +543,16 @@ internal class PlaybackController(
         startShuffleAll(results.trackIds, source, results)
     }
 
-    fun shuffleAll(ids: List<String>, source: ShuffleCollection) {
+    fun shuffleAll(ids: List<String>, source: ShuffleCollection): Boolean {
+        if (source.kind == "snapshot" && !canQueuePortablePlaylist(ids.size)) return false
         startShuffleAll(ids, source, null)
+        return true
+    }
+
+    private fun canQueuePortablePlaylist(size: Int): Boolean {
+        if (size <= MAX_PORTABLE_PLAYLIST_QUEUE_SIZE) return true
+        notice = "This playlist has more than 25,000 playable entries. Split it into smaller playlists to play it."
+        return false
     }
 
     /** Start a complete generated pass, with no user-selected opening. */
