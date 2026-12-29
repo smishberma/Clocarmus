@@ -23,6 +23,9 @@ import java.util.concurrent.atomic.AtomicLong
 /** One process session. Activities only edit these command states; the service hosts audio. */
 internal interface PlaybackHost { fun publish() }
 
+// Each playable occurrence needs space in the queue, shuffle state and durable checkpoint.
+internal const val MAX_PORTABLE_PLAYLIST_QUEUE_SIZE = 25_000
+
 internal class PlaybackController(
     private val app: Context,
     private val library: com.example.clocarmus.library.LocalLibrary = (app.applicationContext as ClocarmusApplication).library,
@@ -433,19 +436,32 @@ internal class PlaybackController(
             prepareSelectedQueue(ids, selected, snapshot, shuffled)
         }
 
+    fun selectPlaylistOccurrence(
+        ids: List<String>, index: Int, source: ShuffleCollection, onSelected: () -> Unit
+    ) {
+        if (!canQueuePortablePlaylist(ids.size)) return
+        startCollectionSelection(source, onSelected = onSelected) { snapshot, shuffled ->
+            prepareSelectedQueue(ids, ids[index], snapshot, shuffled, index)
+        }
+    }
+
     private class SelectedQueue(val ids: List<String>, val queue: TrackQueue)
 
     private fun prepareSelectedQueue(
-        ids: List<String>, selected: String, snapshot: LibrarySnapshot, shuffled: Boolean
+        ids: List<String>, selected: String, snapshot: LibrarySnapshot, shuffled: Boolean,
+        selectedIndex: Int = ids.indexOf(selected)
     ): SelectedQueue? {
         if (snapshot.tracksById[selected]?.available != true) return null
         val included = ids.filterNot(snapshot.filteredOutIds::contains)
+        if (selectedIndex !in ids.indices) return null
+        val includedIndex = if (included.size == ids.size) selectedIndex else
+            (0 until selectedIndex).count { ids[it] !in snapshot.filteredOutIds }
         if (!shuffled) {
-            val queue = TrackQueue.fromTracks(included, selected)
+            val queue = TrackQueue.fromTrackIndex(included, includedIndex)
             return if (queue.current == null) null else SelectedQueue(included, queue)
         }
         val originals = TrackQueue.occurrences(included)
-        val current = originals.firstOrNull { it.trackId == selected } ?: return null
+        val current = originals.getOrNull(includedIndex) ?: return null
         // Pin the requested occurrence while the shuffle worker prepares the remainder.
         val entries = buildList {
             add(current)
@@ -527,8 +543,16 @@ internal class PlaybackController(
         startShuffleAll(results.trackIds, source, results)
     }
 
-    fun shuffleAll(ids: List<String>, source: ShuffleCollection) {
+    fun shuffleAll(ids: List<String>, source: ShuffleCollection): Boolean {
+        if (source.kind == "snapshot" && !canQueuePortablePlaylist(ids.size)) return false
         startShuffleAll(ids, source, null)
+        return true
+    }
+
+    private fun canQueuePortablePlaylist(size: Int): Boolean {
+        if (size <= MAX_PORTABLE_PLAYLIST_QUEUE_SIZE) return true
+        notice = "This playlist has more than 25,000 playable entries. Split it into smaller playlists to play it."
+        return false
     }
 
     /** Start a complete generated pass, with no user-selected opening. */

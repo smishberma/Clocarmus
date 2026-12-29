@@ -75,10 +75,10 @@ internal class DrawerCatalogSnapshot(val apps: List<DrawerApp>) {
     val appsById: Map<String, DrawerApp> = apps.associateBy { it.component.flattenToString() }
 }
 
-private const val DRAWER_COLUMN_WIDTH = 214f
+internal const val DRAWER_COLUMN_WIDTH = 214f
 private const val DRAWER_ROW_PITCH = 243f
-private const val DRAWER_ICON_SIZE = 124f
-private const val APP_UNAVAILABLE = "App unavailable"
+internal const val DRAWER_ICON_SIZE = 124f
+internal const val APP_UNAVAILABLE = "App unavailable"
 
 @Suppress("DEPRECATION")
 private fun loadDrawerApps(context: Context): List<DrawerApp> {
@@ -128,6 +128,7 @@ internal class DrawerCatalog {
 
     fun togglePin(identity: String) = updatePins(toggleDrawerPin(pins, identity))
     fun unpin(identity: String) = updatePins(pins - identity)
+    fun savePinOrder(draft: List<String>) = updatePins(reconcileDrawerPinOrder(draft, pins))
 
     fun loadPins(saved: List<String>) {
         pins = saved
@@ -212,6 +213,8 @@ internal fun rememberDrawerApps(): DrawerCatalog {
     return catalog
 }
 
+private data class DrawerOptions(val identity: String, val fromDock: Boolean = false)
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun AppDrawer(
@@ -225,11 +228,14 @@ internal fun AppDrawer(
     val keyboard = LocalSoftwareKeyboardController.current
     var search by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var options by remember { mutableStateOf<String?>(null) }
+    var options by remember { mutableStateOf<DrawerOptions?>(null) }
+    var pinDraft by remember { mutableStateOf<List<String>?>(null) }
+    val editing = pinDraft != null
     val snapshot = catalog?.snapshot
     val apps = snapshot?.apps
     val pins = catalog?.pins.orEmpty()
-    val pinned = remember(pins, snapshot) { resolveDrawerPins(pins, snapshot?.appsById.orEmpty()) }
+    val dockOrder = remember(pinDraft, pins) { pinDraft?.let { reconcileDrawerPinOrder(it, pins) } ?: pins }
+    val pinned = remember(dockOrder, snapshot) { resolveDrawerPins(dockOrder, snapshot?.appsById.orEmpty()) }
     val pages = drawerPageCount(apps.orEmpty().size, DRAWER_APPS_PER_PAGE)
     val dockPages = drawerPageCount(pinned.size, DRAWER_PINS_PER_PAGE)
     val pager = rememberPagerState { pages }
@@ -237,11 +243,18 @@ internal fun AppDrawer(
     val scope = rememberCoroutineScope()
     val searchScroll = rememberLazyListState()
     val popup = search || options != null
-    DisposableEffect(popup) { onPopupChanged(popup); onDispose { onPopupChanged(false) } }
+    val suspendTimeout = popup || editing
+    DisposableEffect(Unit) { onDispose { onPopupChanged(false) } }
+    SideEffect { onPopupChanged(suspendTimeout) }
     fun closeSearch() { keyboard?.hide(); query = ""; search = false }
     fun dismissMenu() = onMenuChanged(false)
+    fun closePinEditor() {
+        pinDraft = null
+        dockPager.requestScrollToPage(dockPager.currentPage)
+    }
     BackHandler {
         when {
+            editing -> closePinEditor()
             options != null -> options = null
             search -> closeSearch()
             menuOpen -> dismissMenu()
@@ -261,20 +274,34 @@ internal fun AppDrawer(
         val keyboardHeight = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp().value }
         val availableHeight = 1236f - keyboardHeight / grid.scale
         if (!popup) {
-            DrawerAsset(
-                R.drawable.drawer_search_bar, "Search apps", grid.place(113f, 43f, 657f, 84f),
-                background = R.drawable.player_search_bar_redesign01
-            ) {
-                dismissMenu()
-                search = true
+            if (editing) {
+                Box(
+                    grid.place(113f, 43f, 657f, 84f)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(Color.White)
+                        .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                            catalog?.savePinOrder(dockOrder)
+                            closePinEditor()
+                        },
+                ) {
+                    PlayerLabel("Done", Modifier.fillMaxSize(), 34f * grid.scale, bold = true, color = Color.Black)
+                }
+            } else {
+                DrawerAsset(
+                    R.drawable.drawer_search_bar, "Search apps", grid.place(113f, 43f, 657f, 84f),
+                    background = R.drawable.player_search_bar_redesign01
+                ) {
+                    dismissMenu()
+                    search = true
+                }
+                DrawerAsset(
+                    if (menuOpen) R.drawable.drawer_app_drawer_menu_active else R.drawable.drawer_app_drawer_menu,
+                    "App drawer menu",
+                    grid.place(779f, 38f, 93f, 93f).semantics { selected = menuOpen },
+                    Modifier.size(((if (menuOpen) 71f else 44f) * grid.scale).dp),
+                ) { onMenuChanged(!menuOpen) }
             }
-            DrawerAsset(
-                if (menuOpen) R.drawable.drawer_app_drawer_menu_active else R.drawable.drawer_app_drawer_menu,
-                "App drawer menu",
-                grid.place(779f, 38f, 93f, 93f).semantics { selected = menuOpen },
-                Modifier.size(((if (menuOpen) 71f else 44f) * grid.scale).dp),
-            ) { onMenuChanged(!menuOpen) }
-            if (menuOpen) {
+            if (menuOpen && !editing) {
                 DrawerAsset(
                     R.drawable.drawer_system_settings_button, "System settings", grid.place(250f, 189f, 500f, 95f),
                     background = R.drawable.drawer_menu_button_background,
@@ -301,8 +328,8 @@ internal fun AppDrawer(
                                 x = index % DRAWER_COLUMNS * DRAWER_COLUMN_WIDTH,
                                 y = index / DRAWER_COLUMNS * DRAWER_ROW_PITCH,
                                 showLabel = true,
-                                onClick = { launch(Intent.makeMainActivity(app.component)) },
-                                onLongClick = { options = app.component.flattenToString() },
+                                onClick = if (editing) null else ({ launch(Intent.makeMainActivity(app.component)) }),
+                                onLongClick = { options = DrawerOptions(app.component.flattenToString()) },
                             )
                         }
                     }
@@ -329,6 +356,8 @@ internal fun AppDrawer(
             }
             DrawerDock(
                 grid, pinned, catalog?.pinsLoaded == true, dockPager, dockPages,
+                editing = editing,
+                onMove = { order -> if (pinDraft != null) pinDraft = order },
                 onPage = { page ->
                     dismissMenu()
                     scope.launch { dockPager.animateScrollToPage(page) }
@@ -341,10 +370,10 @@ internal fun AppDrawer(
                 },
                 onOptions = { pin ->
                     dismissMenu()
-                    options = pin.identity
+                    options = DrawerOptions(pin.identity, fromDock = true)
                 },
             )
-            DrawerButton(grid, true, 1f, onClose)
+            DrawerButton(grid, true, 1f) { if (editing) closePinEditor() else onClose() }
         } else if (options == null) {
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
@@ -368,7 +397,7 @@ internal fun AppDrawer(
                 items(results, key = { it.component.flattenToString() }) { app ->
                     Row(Modifier.fillMaxWidth().height((110f * grid.scale).dp).combinedClickable(role = Role.Button,
                         onClick = { launch(Intent.makeMainActivity(app.component)) },
-                        onLongClick = { keyboard?.hide(); options = app.component.flattenToString() }),
+                        onLongClick = { keyboard?.hide(); options = DrawerOptions(app.component.flattenToString()) }),
                         verticalAlignment = Alignment.CenterVertically) {
                         Image(app.icon, null, Modifier.size((80f * grid.scale).dp))
                         Spacer(Modifier.width((30f * grid.scale).dp))
@@ -379,9 +408,16 @@ internal fun AppDrawer(
             DrawerSearchAction(grid, "Clear", 90f, top - 110f) { query = "" }
             DrawerSearchAction(grid, "Close", 530f, top - 110f, onClick = ::closeSearch)
         } else {
-            val identity = options!!
+            val selectedApp = checkNotNull(options)
+            val identity = selectedApp.identity
             val app = snapshot?.appsById?.get(identity)
             val isPinned = identity in pins
+            val canReorder = selectedApp.fromDock && isPinned
+            val pinButtonY = when {
+                canReorder -> 435f
+                app == null -> 529f
+                else -> 455f
+            }
             GradientPanelBackground(
                 grid.place(120f, 400f, 760f, 338f).clip(RoundedCornerShape((56f * grid.scale).dp)),
                 contentScale = ContentScale.Crop
@@ -390,7 +426,7 @@ internal fun AppDrawer(
             PlayerLabel(app?.label ?: APP_UNAVAILABLE, grid.place(140f, 645f, 266f, 50f),
                 (if (app == null) 30f else 34f) * grid.scale, marquee = true)
             if (isPinned || app != null) {
-                DrawerPill(grid, if (isPinned) "Unpin" else "Pin", 408f, if (app == null) 529f else 455f, 404f,
+                DrawerPill(grid, if (isPinned) "Unpin" else "Pin", 408f, pinButtonY, 404f,
                     enabled = catalog?.pinsLoaded == true, icon = R.drawable.drawer_pin) {
                     if (isPinned) catalog?.unpin(identity) else catalog?.togglePin(identity)
                     options = null
@@ -398,8 +434,16 @@ internal fun AppDrawer(
                     scope.launch { pager.scrollToPage(0) }
                 }
             }
+            if (canReorder) {
+                DrawerPill(grid, "Drag and drop", 408f, 525f, 404f, icon = R.drawable.queue_handle) {
+                    dockPager.requestScrollToPage(dockPager.currentPage)
+                    pinDraft = pins
+                    options = null
+                    dismissMenu()
+                }
+            }
             if (app != null) {
-                DrawerPill(grid, "App info", 408f, 545f, 404f, icon = R.drawable.options_info_icon) {
+                DrawerPill(grid, "App info", 408f, if (canReorder) 615f else 545f, 404f, icon = R.drawable.options_info_icon) {
                     launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.component.packageName}")))
                 }
             }
@@ -424,52 +468,62 @@ private fun DrawerDock(
     pinsLoaded: Boolean,
     pager: PagerState,
     pages: Int,
+    editing: Boolean,
+    onMove: (List<String>) -> Unit,
     onPage: (Int) -> Unit,
     onActivate: (DrawerPin<DrawerApp>) -> Unit,
     onOptions: (DrawerPin<DrawerApp>) -> Unit,
 ) {
-    Box(grid.place(60f, 857f, 880f, 237f)
+    Box(grid.place(60f, 857f, DRAWER_DOCK_WIDTH, 237f)
         .clip(RoundedCornerShape((66f * grid.scale).dp))) {
         Image(painterResource(R.drawable.drawer_dock_panel), null, Modifier.matchParentSize(),
             contentScale = ContentScale.FillBounds)
-        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = pages > 1) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !editing && pages > 1) { page ->
             if (pins.isEmpty() && pinsLoaded) {
                 PlayerLabel("No pinned apps", Modifier.fillMaxSize(), 36f * grid.scale)
             }
-            Box(Modifier.fillMaxSize()) {
+            if (!editing) Box(Modifier.fillMaxSize()) {
                 pins.slice(drawerPageRange(page, pins.size, DRAWER_PINS_PER_PAGE)).forEachIndexed { index, pin ->
                     key(pin.identity) {
                         DrawerTile(
-                            grid, pin.app, x = 12f + index * DRAWER_COLUMN_WIDTH, y = 41f, showLabel = false,
+                            grid, pin.app, x = DRAWER_DOCK_START + index * DRAWER_COLUMN_WIDTH, y = 41f, showLabel = false,
                             onClick = { onActivate(pin) }, onLongClick = { onOptions(pin) },
                         )
                     }
                 }
             }
         }
-        if (pages > 1) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((44f * grid.scale).dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                repeat(pages) { page ->
-                    DrawerPageDot(
-                        Modifier.weight(1f, fill = false).widthIn(max = (36f * grid.scale).dp).fillMaxSize(),
-                        "Dock page ${page + 1} of $pages", pager.currentPage == page, 18f * grid.scale, 14f * grid.scale,
-                    ) { onPage(page) }
-                }
-            }
+        if (editing) ReorderableDrawerPins(grid, pins, pager, pages, onMove, onPage)
+        else DrawerDockDots(grid, pager.currentPage, pages, onPage)
+    }
+}
+
+@Composable
+internal fun BoxScope.DrawerDockDots(
+    grid: PlayerGrid, currentPage: Int, pages: Int, onPage: (Int) -> Unit, enabled: Boolean = true,
+) {
+    if (pages <= 1) return
+    Row(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((44f * grid.scale).dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        repeat(pages) { page ->
+            DrawerPageDot(
+                Modifier.weight(1f, fill = false).widthIn(max = (36f * grid.scale).dp).fillMaxSize(),
+                "Dock page ${page + 1} of $pages", currentPage == page, 18f * grid.scale, 14f * grid.scale, enabled,
+            ) { onPage(page) }
         }
     }
 }
 
 @Composable
 private fun DrawerPageDot(
-    modifier: Modifier, label: String, active: Boolean, activeSize: Float, inactiveSize: Float, onClick: () -> Unit,
+    modifier: Modifier, label: String, active: Boolean, activeSize: Float, inactiveSize: Float,
+    enabled: Boolean = true, onClick: () -> Unit,
 ) {
     Box(
         modifier.semantics { contentDescription = label; selected = active }
-            .clickable(role = Role.Tab, onClick = onClick),
+            .clickable(role = Role.Tab, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         val dotSize = (if (active) activeSize else inactiveSize).dp
@@ -480,15 +534,18 @@ private fun DrawerPageDot(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun DrawerTile(
-    grid: PlayerGrid, app: DrawerApp?, x: Float, y: Float, showLabel: Boolean, onClick: () -> Unit, onLongClick: () -> Unit,
+    grid: PlayerGrid, app: DrawerApp?, x: Float, y: Float, showLabel: Boolean, onClick: (() -> Unit)?, onLongClick: () -> Unit,
 ) {
     val label = app?.label ?: APP_UNAVAILABLE
+    val interaction = if (onClick == null) Modifier else Modifier.combinedClickable(
+        role = Role.Button, onClickLabel = if (app == null) APP_UNAVAILABLE else "Open $label",
+        onLongClickLabel = if (app == null) "Unpin options" else "Options for $label",
+        onClick = onClick, onLongClick = onLongClick,
+    )
     Column(
         Modifier.offset((x * grid.scale).dp, (y * grid.scale).dp)
             .size((DRAWER_COLUMN_WIDTH * grid.scale).dp, ((if (showLabel) 177f else 156f) * grid.scale).dp)
-            .combinedClickable(role = Role.Button, onClickLabel = if (app == null) APP_UNAVAILABLE else "Open $label",
-                onLongClickLabel = if (app == null) "Unpin options" else "Options for $label",
-                onClick = onClick, onLongClick = onLongClick),
+            .then(interaction),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
     ) {
@@ -501,7 +558,7 @@ private fun DrawerTile(
 }
 
 @Composable
-private fun DrawerAppIcon(app: DrawerApp?, label: String?, modifier: Modifier) {
+internal fun DrawerAppIcon(app: DrawerApp?, label: String?, modifier: Modifier) {
     if (app == null) Image(painterResource(R.drawable.drawer_app_unavailable), label, modifier)
     else Image(app.icon, label, modifier)
 }

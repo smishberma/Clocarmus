@@ -304,7 +304,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     onChange(settings.copy(openAfterBoot = it))
                 }
                 description(if (isDefault) "Android opens the selected Home app independently of this setting."
-                    else "Request opening after boot where Android allows it. This does not enable autoplay.")
+                    else "Attempts to open Clocarmus after boot while keeping your current launcher. Unlike Launcher mode, it won’t replace your Home screen.")
             }
         } else if (shownPage == "About") {
             Image(painterResource(R.drawable.about_banner), "Clocarmus", grid.place(80f, 242f, 840f, 420f),

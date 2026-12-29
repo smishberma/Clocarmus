@@ -100,7 +100,9 @@ For future button assets in Inkscape, resize the page to the drawing or selected
 
 ## Track menu assets
 
-The supplied `assets/track-menu/search.svg`, `scroll-pill-new.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill_new.xml`, and `track_play_indicator.xml`. Search retains its square canvas. The shared scrollbar scales the new artwork uniformly for the rounded ends and varies the length of its white center. The selected-row background and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors. The importer outlines the lettering in `shuffle-all-button.svg` and exports the entire control as `track_shuffle_all_button.xml`. It also generates the orange `track_shuffle_all_button_pressed.xml` using the same fill as the pressed Close button.
+The supplied `assets/track-menu/search.svg`, `scroll-pill-new.svg`, and `play-indicator.svg` are imported as `track_search.xml`, `track_scroll_pill_new.xml`, and `track_play_indicator.xml`. Search retains its square canvas. The shared scrollbar scales the new artwork uniformly for the rounded ends and varies the length of its white center. The selected-row background and temporary letter bubble are drawn with Compose. Back, All Tracks, volume, and transport reuse the existing vectors.
+
+Inkscape exports `shuffle-all-button.svg` at 1398 pixels wide to `drawable-nodpi/track_shuffle_all_button.png` to preserve the transformed elliptical gradient along the bottom. The same export generates `track_shuffle_all_button_pressed.png` with the orange fill of the pressed Close button. Install Inter Medium before regenerating the artwork.
 
 ```sh
 python3 scripts/import-player-assets.py --group track-menu
@@ -153,6 +155,8 @@ search panel fits the artwork to its current bounds as the keyboard opens or clo
 first panel decodes the bitmap in the background and shows a solid surface until
 it is ready. The app reuses the decoded bitmap across panel openings. The other
 redesigned assets import as vectors.
+The Browse panel on Artist, Album, and Genre detail screens uses the same
+artwork, cropped to keep the upper-right highlight within its wide, rounded bounds.
 Use `scripts/compare-main-player.py --screen collections-custom --install`
 to compare against the [redesign mockup](screens/track-collections/re-design/track-collections-redesign.png).
 
@@ -192,7 +196,9 @@ The app-options panel crops the shared gradient to its original rounded shape.
 The dock uses [dock-redesign01.svg](screens/app-drawer/re-design/dock-redesign01.svg)
 with or without pins, clipped to its existing rounded outline. The importer
 exports the dock at its 880-pixel reference width to reduce decoded memory
-while preserving its elliptical highlight and edge details. Regenerate with
+while preserving its elliptical highlight and edge details. Panel exports override
+the SVG page opacity so the dock’s white page cannot bleed into rounded corners
+when scaled. Regenerate with
 `python3 scripts/import-player-assets.py --group app-drawer --asset dock-redesign01`.
 The panel and search dialog use bundled Inter. Pin, Unpin and App info use the
 shared Track Options button artwork, with a white fill and dark labels and icons

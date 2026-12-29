@@ -165,9 +165,11 @@ internal data class TrackQueue(
             return ids.mapIndexed { index, track -> QueueOccurrence(track, "$session:$index") }
         }
 
-        fun fromTracks(ids: List<String>, selected: String?, shuffle: Boolean = false): TrackQueue {
+        fun fromTracks(ids: List<String>, selected: String?, shuffle: Boolean = false): TrackQueue =
+            fromTrackIndex(ids, ids.indexOf(selected), shuffle)
+
+        fun fromTrackIndex(ids: List<String>, index: Int, shuffle: Boolean = false): TrackQueue {
             val entries = occurrences(ids)
-            val index = entries.indexOfFirst { it.trackId == selected }
             val current = entries.getOrNull(index)
             val ordered = if (shuffle && current != null) listOf(current) + entries.filterNot { it.id == current.id }.shuffled() else entries
             return TrackQueue(ordered, current?.id, originalEntries = entries,

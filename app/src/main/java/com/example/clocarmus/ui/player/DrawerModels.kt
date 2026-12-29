@@ -14,6 +14,12 @@ internal fun drawerPageRange(page: Int, size: Int, capacity: Int): IntRange {
 internal fun toggleDrawerPin(pins: List<String>, identity: String): List<String> =
     if (identity in pins) pins - identity else pins + identity
 
+internal fun reconcileDrawerPinOrder(draft: List<String>, saved: List<String>): List<String> {
+    val savedIds = saved.toHashSet()
+    val draftIds = draft.toHashSet()
+    return draft.filter { it in savedIds } + saved.filterNot { it in draftIds }
+}
+
 internal data class DrawerPin<App : Any>(val identity: String, val app: App?)
 
 internal fun <App : Any> resolveDrawerPins(pins: List<String>, appsById: Map<String, App>): List<DrawerPin<App>> =

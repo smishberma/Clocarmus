@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -67,7 +68,15 @@ internal val demoTracks = (demoTrackTitles.map { TrackMenuEntry(it, "Artist", "A
         else TrackTags()) } + marqueeDemoTrack)
     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
 
-internal data class BrowserRow(val id: String, val title: String, val subtitle: String, val rowIcon: Int? = null, val audio: Boolean = false)
+internal data class BrowserRow(
+    val id: String, val title: String, val subtitle: String, val rowIcon: Int? = null,
+    val audio: Boolean = false, val trackId: String = id, val dimmed: Boolean = false
+)
+
+internal fun List<TrackMenuEntry>.trackIdView(): List<String> = object : AbstractList<String>() {
+    override val size get() = this@trackIdView.size
+    override fun get(index: Int) = this@trackIdView[index].id
+}
 
 /** Keep displayed results and playback search scope together during background filtering. */
 internal class TrackBrowserResults(
@@ -76,10 +85,7 @@ internal class TrackBrowserResults(
     private val sourceTracks: List<TrackMenuEntry>
 ) {
     val firstPlayableId = tracks.firstOrNull { it.available }?.id
-    val trackIds = object : AbstractList<String>() {
-        override val size get() = tracks.size
-        override fun get(index: Int) = tracks[index].id
-    }
+    val trackIds = tracks.trackIdView()
 
     fun isFrom(currentSource: List<TrackMenuEntry>): Boolean = sourceTracks === currentSource
 
@@ -105,17 +111,24 @@ internal fun TrackMenuPane(
     onBack, onSelect, subtitle = artist?.uppercase(java.util.Locale.ROOT), trackRows = true, emptyMessage = emptyMessage,
     listTop = if (onShuffleAll == null) 293f else 282f,
     scrollbarTop = if (onShuffleAll == null) null else 282f,
-    listHeaderHeight = 128f, listHeader = onShuffleAll?.let { shuffleAll ->
-        {
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-            val artwork = if (pressed) R.drawable.track_shuffle_all_button_pressed else R.drawable.track_shuffle_all_button
-            Image(painterResource(artwork), "Shuffle all",
-                Modifier.offset(x = (150f * grid.scale).dp).size((594f * grid.scale).dp, (98f * grid.scale).dp)
-                    .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = shuffleAll),
-                contentScale = ContentScale.FillBounds)
-        }
-    })
+    listHeaderHeight = SHUFFLE_ALL_HEADER_HEIGHT,
+    listHeader = onShuffleAll?.let { { ShuffleAllButton(grid, it) } })
+
+internal const val SHUFFLE_ALL_HEADER_HEIGHT = 128f
+
+@Composable
+internal fun ShuffleAllButton(grid: PlayerGrid, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val artwork = if (pressed) R.drawable.track_shuffle_all_button_pressed else R.drawable.track_shuffle_all_button
+    val painter = painterResource(artwork)
+    val height = 98f * grid.scale
+    val width = height * painter.intrinsicSize.width / painter.intrinsicSize.height
+    Image(painter, "Shuffle all",
+        Modifier.offset(x = (447f * grid.scale - width / 2f).dp).size(width.dp, height.dp)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+        contentScale = ContentScale.Fit)
+}
 
 internal const val SEARCH_ICON_SCALE = 0.66f
 private const val BROWSER_SEARCH_TARGET_SIZE = 87f
@@ -265,9 +278,10 @@ internal fun BrowserPane(
     val rowContent: @Composable (BrowserRow, Boolean, Boolean, (Int) -> Boolean) -> Unit =
         { row, lifted, rowInteractive, moveBy ->
             val title = row.title
-            val selected = row.id == selectedId
+            val selected = row.trackId == selectedId
             val showIndicator = selected && showPlayback && (!folderRows || row.audio)
             Box(Modifier.fillMaxWidth().height(((if (folderRows && row.subtitle.isEmpty()) 98f else 126f) * grid.scale).dp)
+                .then(if (row.dimmed) Modifier.alpha(0.5f) else Modifier)
                 .clip(RoundedCornerShape(((if (folderRows) 28f else 36f) * grid.scale).dp))
                 .background(if (selected) Color.White else if (lifted) Color(0xff333333) else Color.Transparent)
                 .semantics(mergeDescendants = true) {
@@ -311,7 +325,10 @@ internal fun BrowserPane(
     val railTop = (scrollbarTop ?: (listTop + if (showSearch) 19f else 16f)) + listOffset
     val railHeight = 708f - listOffset
     if (reordering) {
-        val ids = remember(rows) { rows.map { it.id } }
+        val ids = remember(rows) { object : AbstractList<String>() {
+            override val size get() = rows.size
+            override fun get(index: Int) = rows[index].id
+        } }
         ReorderableTrackList(
             listModifier, grid, rows, ids, scroll, enabled = true,
             trailingGap = false,

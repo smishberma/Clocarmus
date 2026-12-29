@@ -100,6 +100,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val fixture = referencePreview || menuPreview || tracksPreview || artistsPreview != null || albumsPreview != null || playlistsPreview != null || genresPreview != null || collectionsPreview != null || foldersPreview != null || settingsPreview != null || queuePreview
     val repository = remember { (context.applicationContext as com.example.clocarmus.ClocarmusApplication).library }
     val librarySnapshot by repository.state.collectAsState()
+    val portableActions = if (fixture) null else rememberPortablePlaylistActions(repository)
+    val portablePlaylists = if (fixture) emptyList() else librarySnapshot.portablePlaylists
     val filterPreview = if (referencePreview) (context as? com.example.clocarmus.MainActivity)
         ?.intent?.getStringExtra("filter_preview") else null
     val previewFolders = remember {
@@ -209,6 +211,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     var pendingPlaylistLibrary by remember { mutableStateOf<PlaylistLibrary?>(null) }
     val playlistWriteMutex = remember { kotlinx.coroutines.sync.Mutex() }
     val playlistLibrary = if (fixture) previewPlaylistLibrary else pendingPlaylistLibrary ?: librarySnapshot.playlists
+    val membershipInputs = MembershipInputs(playlistLibrary, portablePlaylists)
+    val membership = rememberPlaylistMembership(membershipInputs)
     val editPlaylists: ((PlaylistLibrary) -> PlaylistLibrary) -> Unit = { edit ->
         if (fixture) previewPlaylistLibrary = edit(previewPlaylistLibrary)
         else {
@@ -524,6 +528,25 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         }
     }
 
+    val selectPlaylistOccurrence: (List<TrackMenuEntry>, Int, ShuffleCollection) -> Unit = { tracks, index, source ->
+        val selectedStack = browserStack
+        playback?.selectPlaylistOccurrence(tracks.trackIdView(), index, source) {
+            if (browserStack === selectedStack) browsingReturn.trackSelected()
+        }
+    }
+    val shuffleTracks: (List<TrackMenuEntry>, ShuffleCollection, TrackBrowserResults?) -> Unit = shuffle@{ tracks, source, results ->
+        if (fixture) {
+            val first = tracks.filter { it.available }.random()
+            shuffle = true
+            queue = TrackQueue.fromTracks(tracks.map { it.id }, first.id, shuffle = true)
+            position = 0f
+            playing = true
+            recordDemoStart(first)
+        } else if (results != null) playback!!.shuffleAll(results, source)
+        else if (!playback!!.shuffleAll(tracks.trackIdView(), source)) return@shuffle
+        returnToPlayer()
+    }
+
     val sliderPointers = remember { SliderPointers() }
     val inactivity = rememberMainPlayerInactivity(enabled = !drawerOpen && !settings.disableFade && !browsingOpen && !filterOpen && dialog == null && !collectionsOpen && infoRequest == null && !referencePreview, pointers = sliderPointers)
     val drawerTimeout = rememberBrowsingReturnInactivity(drawerOpen, suspended = false, pointers = sliderPointers) { drawerOpen = false }
@@ -694,7 +717,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                                     editPlaylists { it.movePlaylistTrack(playlist, id, target) }
                                                 }, goBack,
                                                 { navigate(BrowserDestination("playlist-detail", playlistId = it)) }, selectTrack,
-                                                reportEditing)
+                                                reportEditing, portablePlaylists, portableActions, selectPlaylistOccurrence,
+                                                { tracks, source -> shuffleTracks(tracks, source, null) })
                                         } else if (destination.page.startsWith("album-")) {
                                             AlbumsPane(grid, groups, destination, albumsPreview, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack, navigate, selectTrack, playCollection)
@@ -717,16 +741,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         onSearchEdited = { browsingReturn.cancel() },
                                         onBack = goBack, onSelect = { selectTrack(it, visibleTracks, source) },
                                         onShuffleAll = if (trackResults?.canShuffle(requestedTrackQuery, trackSource) == true) ({
-                                            if (fixture) {
-                                                val ids = visibleTracks.map { it.id }
-                                                val first = visibleTracks.filter { it.available }.random()
-                                                shuffle = true
-                                                queue = TrackQueue.fromTracks(ids, first.id, shuffle = true)
-                                                position = 0f
-                                                playing = true
-                                                recordDemoStart(first)
-                                            } else playback!!.shuffleAll(trackResults, source)
-                                            returnToPlayer()
+                                            shuffleTracks(visibleTracks, source, trackResults)
                                         }) else null,
                                         emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && sortedResults?.tracks.orEmpty().isEmpty() && !appliedFilter.enabled) "Add music folders in Settings" else "No matching tracks")
                                 }
@@ -752,10 +767,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 }
                             }
                             if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
-                                val showsMembership = if (collectionsOpen || selectedTrackId == null) false else
-                                    remember(selectedTrackId, playlistLibrary.favorites, playlistLibrary.custom) {
-                                        playlistLibrary.hasMembership(selectedTrackId)
-                                    }
+                                val showsMembership = !collectionsOpen && selectedTrackId != null &&
+                                    membership?.contains(selectedTrackId) == true
                                 AssetButton("Manage playlists", when {
                                     collectionsOpen -> R.drawable.collections_playlist_button_toggle_on
                                     showsMembership -> R.drawable.collections_track_present_in_playlists
@@ -837,14 +850,15 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 PlayerLabel(duration?.let(::formatPosition) ?: "--:--", grid.place(741f, 914f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterEnd)
                             }
                             if (displayed.root == PlayerPaneRoot.COLLECTIONS) {
-                                TrackCollectionsPopup(grid, playlistLibrary, displayed.collectionTrack!!,
+                                TrackCollectionsPopup(grid, membership, displayed.collectionTrack!!,
                                     onToggle = { id ->
                                         if (displayed.collectionTrack in tracksById) updatePlaylists(playlistLibrary.toggleMembership(id, displayed.collectionTrack, System.currentTimeMillis()))
                                         else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                     }, onCreate = {
                                         if (displayed.collectionTrack in tracksById) { collectionDraft = ""; collectionNaming = true }
                                         else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
-                                    }, onClose = closeCollections)
+                                    }, onClose = closeCollections, current = membership?.inputs == membershipInputs,
+                                    portableActions = portableActions)
                             }
                         }
                     }
@@ -899,14 +913,15 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             })
                         if (overlay?.collections == true) PlayerBackButton(grid, closeOptions)
                         if (overlay?.collections == true) {
-                            TrackCollectionsPopup(grid, playlistLibrary, overlay.trackId,
+                            TrackCollectionsPopup(grid, membership, overlay.trackId,
                                 onToggle = { id ->
                                     if (overlay.trackId in tracksById) updatePlaylists(playlistLibrary.toggleMembership(id, overlay.trackId, System.currentTimeMillis()))
                                     else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
                                 }, onCreate = {
                                     if (overlay.trackId in tracksById) { collectionDraft = ""; collectionNaming = true }
                                     else Toast.makeText(context, "Track unavailable", Toast.LENGTH_SHORT).show()
-                                }, onClose = closeCollections)
+                                }, onClose = closeCollections, current = membership?.inputs == membershipInputs,
+                                portableActions = portableActions)
                         }
                     }
                     AssetButton("Previous track", R.drawable.player_skip_back_new, grid, 157f, 1136f, 74f,

@@ -1,6 +1,7 @@
 package com.example.clocarmus.ui.player
 
 import android.content.Intent
+import android.graphics.Color.red
 import android.graphics.Rect
 import android.os.SystemClock
 import android.os.Looper
@@ -10,13 +11,20 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import com.example.clocarmus.MainActivity
+import com.example.clocarmus.library.LibraryPath
+import com.example.clocarmus.library.IndexedPlaylist
+import com.example.clocarmus.library.PortablePlaylistEdit
+import com.example.clocarmus.ui.startup.OnboardingFolder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -33,36 +41,48 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         val membershipChecks = AtomicInteger()
         val countedTracks = object : AbstractList<String>() {
             override val size = 1
-            override fun get(index: Int) = target
-            override fun contains(element: String): Boolean {
+            override fun get(index: Int): String {
+                check(Looper.myLooper() != Looper.getMainLooper())
                 membershipChecks.incrementAndGet()
-                return element == target
+                return target
             }
         }
         val library = mutableStateOf(PlaylistLibrary(custom = listOf(
             SavedPlaylist("z", "Zebra", countedTracks), SavedPlaylist("a", "Alpha")
         )))
+        val folders = listOf(OnboardingFolder("source", "Music", "Internal storage - Music"))
+        val path = "Music/Mixes/Alpha.m3u8"
+        val file = IndexedPlaylist("source", "uri", "location", "Alpha.m3u8",
+            LibraryPath("source", listOf("dir"), listOf("Mixes")),
+            "initial", listOf(null))
+        val portable = mutableStateOf(file)
+        val submitted = java.util.concurrent.atomic.AtomicReference<PortablePlaylistEdit>()
         fun checkbox(label: String): AccessibilityNodeInfo {
             var node = awaitNode(label)
             while (!node.isCheckable && node.parent != null) node = node.parent
             assertTrue(node.isCheckable)
             return node
         }
-        fun awaitChecked(label: String) {
+        fun awaitChecked(label: String, expected: Boolean = true) {
             val deadline = SystemClock.uptimeMillis() + 5_000L
             while (SystemClock.uptimeMillis() < deadline) {
                 val node = checkbox(label)
-                if (node.refresh() && node.isChecked) return
+                if (node.refresh() && node.isChecked == expected) return
                 SystemClock.sleep(50)
             }
-            fail("$label did not become checked")
+            fail("$label did not reach checked=$expected")
         }
         try {
             instrumentation.runOnMainSync {
                 activity.setContent {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
-                        TrackCollectionsPopup(PlayerGrid(maxWidth.value, maxHeight.value), library.value, target,
-                            { id -> library.value = library.value.toggleMembership(id, target, 1L) }, {}, {})
+                        val files = remember(portable.value) { listOf(portable.value) }
+                        val inputs = MembershipInputs(library.value, files)
+                        val membership = rememberPlaylistMembership(inputs)
+                        TrackCollectionsPopup(PlayerGrid(maxWidth.value, maxHeight.value), membership, target,
+                            { id -> library.value = library.value.toggleMembership(id, target, 1L) }, {}, {},
+                            current = membership?.inputs == inputs,
+                            portableActions = PortablePlaylistActions(folders, false) { submitted.set(it) })
                     }
                 }
             }
@@ -85,6 +105,90 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             assertEquals(1, membershipChecks.get())
             click("Favorites")
             awaitChecked("Favorites")
+
+            assertFalse(checkbox(path).isChecked)
+            click(path)
+            assertEquals(PortablePlaylistEdit.Add(file, target), submitted.get())
+            assertFalse(checkbox(path).isChecked)
+            val saved = file.copy(revision = "saved", trackIds = listOf(null, target))
+            instrumentation.runOnMainSync { portable.value = saved }
+            awaitChecked(path)
+            assertNull(find("Add"))
+            click(path)
+            assertEquals(PortablePlaylistEdit.Remove(saved, 1), submitted.get())
+            instrumentation.runOnMainSync { portable.value = file }
+            awaitChecked(path, expected = false)
+            assertTrue(checkbox("Alpha").isChecked)
+
+            val repeated = saved.copy(revision = "repeated",
+                trackIds = saved.trackIds + target)
+            instrumentation.runOnMainSync { portable.value = repeated }
+            awaitChecked(path)
+            click(path)
+            assertEquals(PortablePlaylistEdit.Remove(repeated, 2), submitted.get())
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testLargePlaylistListsBuildNearbyCaptionsAndJumpToBothEnds() {
+        val activity = startPlayer()
+        val captions = AtomicInteger()
+        val names = object : AbstractList<String>() {
+            override val size = 1
+            override fun get(index: Int): String {
+                captions.incrementAndGet()
+                return "Mixes"
+            }
+        }
+        val path = LibraryPath("source", listOf("dir"), names)
+        val files = List(5_000) { i ->
+            val name = "File " + i.toString().padStart(4, '0')
+            IndexedPlaylist("source", "uri$i", "location$i", "$name.m3u8", path,
+                "initial", listOf("song", null, "song"))
+        }
+        val library = PlaylistLibrary(custom = listOf(SavedPlaylist("a", "Alpha")))
+        val inputs = MembershipInputs(library, files)
+        val popup = mutableStateOf(false)
+        val submitted = java.util.concurrent.atomic.AtomicReference<PortablePlaylistEdit>()
+        val actions = PortablePlaylistActions(emptyList(), false) { submitted.set(it) }
+        var opened: String? = null
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val grid = PlayerGrid(maxWidth.value, maxHeight.value)
+                        val inactivity = rememberBrowsingReturnInactivity(true, suspended = false) {}
+                        val membership = rememberPlaylistMembership(inputs)
+                        if (popup.value) {
+                            TrackCollectionsPopup(grid, membership, "song", {}, {}, {},
+                                current = membership?.inputs == inputs, portableActions = actions)
+                        } else {
+                            PlaylistsPane(grid, null, library, emptyMap(), null, false, inactivity, {},
+                                { _, _, _ -> }, {}, { opened = it }, { _, _, _ -> }, {}, files, actions)
+                        }
+                    }
+                }
+            }
+            awaitNode("Alpha")
+            assertNull(find("File 4999"))
+            tapRail(true, "playlists scrollbar")
+            click("File 4999")
+            await { opened == files.last().id }
+            tapRail(false, "playlists scrollbar")
+            awaitNode("Favorites")
+            assertTrue("Overview read ${captions.get()} captions", captions.get() in 1..200)
+
+            captions.set(0)
+            instrumentation.runOnMainSync { popup.value = true }
+            awaitNode("Manage playlists scrollbar")
+            assertNull(find("Mixes/File 4999.m3u8"))
+            tapRail(true, "Manage playlists scrollbar")
+            click("Mixes/File 4999.m3u8")
+            assertEquals(PortablePlaylistEdit.Remove(files.last(), 2), submitted.get())
+            tapRail(false, "Manage playlists scrollbar")
+            awaitNode("Favorites")
+            assertTrue("Popup read ${captions.get()} captions", captions.get() in 1..200)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
@@ -242,6 +346,137 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
             awaitNode("Quartz")
             awaitNode("Pause")
             assertNull(find("Search tracks"))
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testCustomPlaylistDimsUnavailableTracks() {
+        val activity = startPlayer()
+        val available = TrackMenuEntry("Available song", "Artist", "Album")
+        val unavailable = TrackMenuEntry("Unavailable song", "Artist", "Album", available = false)
+        val playlist = SavedPlaylist("custom", "Custom", listOf(available.id, unavailable.id))
+        val library = PlaylistLibrary(custom = listOf(playlist))
+        val tracks = listOf(available, unavailable).associateBy { it.id }
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+                        val inactivity = rememberBrowsingReturnInactivity(true, suspended = false) {}
+                        PlaylistsPane(PlayerGrid(maxWidth.value, maxHeight.value), playlist.id, library,
+                            tracks, null, false, inactivity, {}, { _, _, _ -> }, {}, {}, { _, _, _ -> }, {})
+                    }
+                }
+            }
+            assertTrackRowBrightness(available.title, 255)
+            assertTrackRowBrightness(unavailable.title, 128)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testPortablePlaylistShowsMissingRowsShufflesDuplicatesAndConfirmsDeletion() {
+        val activity = startPlayer()
+        val source = "test-usb"
+        val playlist = IndexedPlaylist(source, "test-uri", "test-file", "Road.m3u8",
+            LibraryPath(source, emptyList(), emptyList()),
+            "initial",
+            listOf("song", null, "song"))
+        val available = mutableStateOf(true)
+        val deleted = AtomicInteger()
+        val shuffled = java.util.concurrent.atomic.AtomicReference<List<String>>()
+        val song = TrackMenuEntry("Song", "Artist", "Album", id = "song")
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+                        val inactivity = rememberBrowsingReturnInactivity(true, suspended = false) {}
+                        PlaylistsPane(PlayerGrid(maxWidth.value, maxHeight.value), playlist.id, PlaylistLibrary(),
+                            mapOf(song.id to song), null, false, inactivity, {},
+                            { _, _, _ -> }, {}, {}, { _, _, _ -> }, {},
+                            portablePlaylists = listOf(playlist.copy(available = available.value)),
+                            portableActions = PortablePlaylistActions(emptyList(), false, paths = {
+                                listOf("song.wav", "missing.wav", "song.wav")
+                            }) {
+                                if (it is PortablePlaylistEdit.Delete) deleted.incrementAndGet()
+                            },
+                            onShuffleAll = { tracks, _ -> shuffled.set(tracks.map { it.id }) })
+                    }
+                }
+            }
+            assertTrackRowBrightness("Song", 255)
+            assertTrackRowBrightness("missing.wav", 128)
+            click("Shuffle all")
+            assertEquals(listOf("song", "song"), shuffled.get())
+            click("Playlist options")
+            click("Delete")
+            awaitNode("Delete ‘Road.m3u8’?")
+            click("Cancel")
+            assertEquals(0, deleted.get())
+            click("Playlist options")
+            click("Delete")
+            awaitNode("Delete ‘Road.m3u8’?")
+            click("Delete")
+            assertEquals(1, deleted.get())
+            instrumentation.runOnMainSync { available.value = false }
+            await { find("Shuffle all") == null && find("missing.wav") != null }
+            assertTrackRowBrightness("Song", 128)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    fun testPlaylistExportMenusAreLimitedToCustomFavoritesAndFiles() {
+        val activity = startPlayer()
+        val local = SavedPlaylist("local", "Custom export")
+        val portable = IndexedPlaylist("source", "uri", "location", "File export.m3u8",
+            LibraryPath("source", emptyList(), emptyList()),
+            "initial", emptyList())
+        val unread = portable.copy(location = "unread", filename = "Unread.m3u8",
+            available = false, contentsRead = false)
+        val exported = java.util.concurrent.atomic.AtomicReference<Pair<String, String>>()
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val inactivity = rememberBrowsingReturnInactivity(true, suspended = false) {}
+                        PlaylistsPane(PlayerGrid(maxWidth.value, maxHeight.value), null, PlaylistLibrary(custom = listOf(local)),
+                            emptyMap(), null, false, inactivity, {}, { _, _, _ -> }, {}, {}, { _, _, _ -> }, {},
+                            portablePlaylists = listOf(portable, unread),
+                            portableActions = PortablePlaylistActions(emptyList(), false,
+                                export = { id, name -> exported.set(id to name) }) {})
+                    }
+                }
+            }
+            fun longPress(label: String): Boolean =
+                clickable(awaitNode(label)).performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+
+            assertFalse(longPress("Recently added"))
+            assertFalse(longPress("Recently played"))
+            assertTrue(longPress("Favorites"))
+            assertNotNull(awaitNode("Export playlist"))
+            assertNull(find("Rename"))
+            assertNull(find("Remove"))
+            click("Export playlist")
+            assertEquals(FAVORITES to "Favorites", exported.get())
+
+            assertTrue(longPress(local.name))
+            fun top(label: String) = Rect().also { awaitNode(label).getBoundsInScreen(it) }.top
+            val exportTop = top("Export playlist")
+            assertTrue(top("Rename") < exportTop)
+            assertTrue(exportTop < top("Remove"))
+            click("Export playlist")
+            assertEquals(local.id to local.name, exported.get())
+
+            assertTrue(longPress(portable.name))
+            assertNotNull(awaitNode("Delete"))
+            click("Export playlist")
+            assertEquals(portable.id to portable.name, exported.get())
+
+            assertTrue(longPress(unread.name))
+            awaitNode("The playlist must be read before it can be exported.")
+            assertNull(find("Export playlist"))
+            assertEquals(portable.id to portable.name, exported.get())
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
@@ -512,6 +747,27 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         }
     }
 
+    private fun assertTrackRowBrightness(title: String, expected: Int) {
+        val bounds = Rect().also { clickable(awaitNode(title)).getBoundsInScreen(it) }
+        var brightest = 0
+        repeat(20) {
+            val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+            try {
+                brightest = 0
+                for (y in bounds.top until bounds.bottom) {
+                    for (x in bounds.left until bounds.right) {
+                        brightest = maxOf(brightest, red(screenshot.getPixel(x, y)))
+                    }
+                }
+            } finally {
+                screenshot.recycle()
+            }
+            if (brightest in (expected - 2)..(expected + 2)) return
+            SystemClock.sleep(50)
+        }
+        assertEquals("Brightest text pixel in '$title' on black", expected.toDouble(), brightest.toDouble(), 2.0)
+    }
+
     private fun pressAt(x: Float, y: Float, endAction: Int, whileHeld: () -> Unit) {
         val down = SystemClock.uptimeMillis()
         fun send(action: Int) {
@@ -587,8 +843,8 @@ class BrowserPerformanceTest : InstrumentationTestCase() {
         }
     }
 
-    private fun tapRail(bottom: Boolean) {
-        val rect = Rect().also { awaitNode("tracks scrollbar").getBoundsInScreen(it) }
+    private fun tapRail(bottom: Boolean, label: String = "tracks scrollbar") {
+        val rect = Rect().also { awaitNode(label).getBoundsInScreen(it) }
         val x = rect.centerX().toFloat()
         val y = (if (bottom) rect.bottom - 1 else rect.top + 1).toFloat()
         val down = SystemClock.uptimeMillis()

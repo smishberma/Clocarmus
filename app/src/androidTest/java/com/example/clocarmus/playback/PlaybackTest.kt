@@ -1077,6 +1077,73 @@ class PlaybackTest : InstrumentationTestCase() {
         await { PlaybackStore(context).load()?.shuffleSession?.generated == nextPass.entries.map { it.trackId } }
     }
 
+    fun testOversizedPortablePlaylistKeepsPlaybackAndSkipsQueueAllocation() {
+        val first = library.state.value.tracks.first().id
+        main { controller.selectCollection(listOf(first), first) }
+        await { controller.playingState.value && controller.positionState.value > .25f }
+        val ids = object : AbstractList<String>() {
+            override val size = 1_398_101
+            override fun get(index: Int): String = error("Oversized playlist entries should never be accessed")
+        }
+        val source = ShuffleCollection(kind = "snapshot", token = "usb:large")
+        main {
+            val before = controller.queueState.value
+            controller.selectPlaylistOccurrence(ids, ids.lastIndex, source) { fail("Unexpected selection") }
+            assertTrue(controller.notice.orEmpty().contains("25,000"))
+            controller.dismissNotice()
+            assertFalse(controller.shuffleAll(ids, source))
+            assertTrue(controller.notice.orEmpty().contains("25,000"))
+            assertSame(before, controller.queueState.value)
+            assertTrue(controller.playingState.value)
+        }
+    }
+
+    fun testPlaylistShuffleScopeAndExactDuplicateSelection() {
+        val (first, second) = library.state.value.tracks.map { it.id }
+        runBlocking {
+            library.editPlaylists { state ->
+                state.create("Local").add(FAVORITES, first, 5)
+                    .playbackStarted(library.state.value.tracks.first(), 5)
+            }
+            library.editPlaylists { it.add(it.custom.single().id, second, 8) }
+        }
+        val memberships = library.state.value.playlists
+        val scopes = listOf(FAVORITES, RECENT_ADDED, RECENT_PLAYED, memberships.custom.single().id)
+        for (id in scopes) {
+            val expected = memberships.trackIds(id)
+            var previous: String? = null
+            main {
+                previous = controller.queueState.value.currentId
+                controller.shuffleAll(expected, ShuffleCollection(kind = "playlist", token = id))
+            }
+            await { controller.queueState.value.currentId != previous &&
+                controller.shuffleState.value && controller.positionState.value > .25f }
+            main {
+                assertEquals(expected, controller.queueState.value.originalEntries.map { it.trackId })
+                assertTrue(controller.queueState.value.current?.trackId in expected)
+            }
+        }
+        val portable = ShuffleCollection(kind = "snapshot", token = "usb:test")
+        val duplicates = listOf(first, second, first)
+        main {
+            controller.shuffleState.value = false
+            controller.selectPlaylistOccurrence(duplicates, 2, portable) {}
+        }
+        await { controller.queueState.value.currentIndex == 2 && controller.positionState.value > .25f }
+        main {
+            val queue = controller.queueState.value
+            assertEquals(queue.originalEntries[2].id, queue.currentId)
+            assertNotSame(queue.originalEntries[0], queue.current)
+            controller.shuffleAll(duplicates, portable)
+        }
+        await { controller.shuffleState.value && controller.positionState.value > .25f }
+        main {
+            val entries = controller.queueState.value.entries
+            assertEquals(duplicates.groupingBy { it }.eachCount(), entries.map { it.trackId }.groupingBy { it }.eachCount())
+            assertEquals(3, entries.map { it.id }.distinct().size)
+        }
+    }
+
     fun testShuffleAllDoesNotResampleAfterScanUpdates() {
         val ids = library.state.value.tracks.map { it.id }
         val pass = library.state.value.summary.passId

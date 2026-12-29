@@ -1,0 +1,200 @@
+package com.example.clocarmus.library
+
+import java.io.Serializable
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.util.Locale
+
+internal fun isPlaylistFile(name: String) =
+    name.endsWith(".m3u", ignoreCase = true) || name.endsWith(".m3u8", ignoreCase = true)
+
+private fun ByteArray.startsWithBytes(vararg signature: Int) =
+    signature.indices.all { it < size && this[it].toInt() and 255 == signature[it] }
+
+internal fun ByteArray.hasUtf8PlaylistBom() = startsWithBytes(0xEF, 0xBB, 0xBF)
+
+internal data class PlaylistLine(val text: String, val ending: String) : Serializable
+internal data class PlaylistBlock(val lines: List<PlaylistLine>, val path: String? = null) : Serializable
+internal data class PlaylistDocument(
+    val blocks: List<PlaylistBlock>, val encoding: String, val bom: List<Byte>, val newline: String
+) : Serializable {
+    // Keep the serialized schema-2 fields and method signatures for migration.
+    private val compact get() = blocks as PlaylistBlocks
+    val paths: List<String> get() = compact.paths
+
+    fun append(path: String) = copy(blocks = PlaylistBlocks(compact.appendPath(path)))
+    fun remove(index: Int) = copy(blocks = PlaylistBlocks(compact.reorder(index, null)))
+    fun move(from: Int, to: Int) = copy(blocks = PlaylistBlocks(compact.reorder(from, to)))
+
+    fun bytes(): ByteArray {
+        val text = (blocks as? PlaylistBlocks)?.text ?: buildString {
+            // Old snapshots contain the original parsed lines, including comments.
+            for (block in blocks) for (line in block.lines) append(line.text).append(line.ending)
+        }
+        val encoded = Charset.forName(encoding).newEncoder().encode(CharBuffer.wrap(text))
+        return bom.toByteArray() + ByteArray(encoded.remaining()).also { encoded.get(it) }
+    }
+
+    companion object {
+        fun parse(bytes: ByteArray, filename: String): PlaylistDocument {
+            val (firstEncoding, bomSize) = when {
+                bytes.hasUtf8PlaylistBom() -> "UTF-8" to 3
+                bytes.startsWithBytes(0xFF, 0xFE) -> "UTF-16LE" to 2
+                bytes.startsWithBytes(0xFE, 0xFF) -> "UTF-16BE" to 2
+                else -> "UTF-8" to 0
+            }
+            fun decode(encoding: String) = Charset.forName(encoding).newDecoder()
+                .decode(ByteBuffer.wrap(bytes, bomSize, bytes.size - bomSize)).toString()
+            val (text, encoding) = try {
+                decode(firstEncoding) to firstEncoding
+            } catch (exception: CharacterCodingException) {
+                if (bomSize != 0 || filename.endsWith(".m3u8", true)) throw exception
+                try { decode("windows-1252") to "windows-1252" }
+                catch (_: CharacterCodingException) { decode("ISO-8859-1") to "ISO-8859-1" }
+            }
+            require('\u0000' !in text) { "Unsupported playlist encoding" }
+            val blocks = PlaylistBlocks(text)
+            return PlaylistDocument(blocks, encoding, bytes.take(bomSize), blocks.newline)
+        }
+    }
+}
+
+// A provider document identity includes its authority and, for external storage,
+// the volume. Different grants to the same document keep one playlist identity.
+// Retain the persisted prefix for files already indexed by earlier versions.
+internal fun portablePlaylistId(location: String) = "usb:$location"
+
+/** Schema-2 serialized payload. Runtime snapshots use IndexedPlaylist. */
+internal data class PortablePlaylist(
+    val source: String, val uri: String, val location: String, val filename: String,
+    val directory: LibraryPath, val document: PlaylistDocument, val trackIds: List<String?>,
+    val available: Boolean = true, val interruptedWrite: Boolean = false
+) : Serializable {
+    val id get() = portablePlaylistId(location)
+    val name get() = filename.substringBeforeLast('.')
+}
+
+/** Only the platform external-storage provider defines document IDs as volume-relative paths. */
+internal data class PlaylistRoot(val volume: String, val directories: List<String>, val volumeRelative: Boolean = true)
+internal data class PlaylistTrackPath(val root: PlaylistRoot, val path: List<String>, val trackId: String)
+
+private val windowsAbsolute = Regex("^[A-Za-z]:/")
+private val otherAbsolute = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+internal class PlaylistPaths(paths: List<PlaylistTrackPath>) {
+    private val indexed = paths.groupBy { it.root.volume to (it.root.directories + it.path).foldCase() }
+
+    fun resolve(root: PlaylistRoot, directory: List<String>, entry: String): String? {
+        val windows = windowsAbsolute.containsMatchIn(entry.replace('\\', '/'))
+        val full = playlistEntryPath(root, directory, entry) ?: return null
+        val matches = indexed[root.volume to full.foldCase()].orEmpty()
+        val exact = if (windows) emptyList() else matches.filter { it.root.directories + it.path == full }
+        return (exact.ifEmpty { matches }).map { it.trackId }.distinct().singleOrNull()
+    }
+
+    fun relative(root: PlaylistRoot, directory: List<String>, trackId: String, candidates: List<PlaylistTrackPath>): String? {
+        val parent = root.directories + directory
+        return candidates.asSequence().filter { it.root.volume == root.volume && it.trackId == trackId }
+            .map { it.root.directories + it.path }
+            .mapNotNull { path -> relativePlaylistReference(parent, path) }
+            .filter { resolve(root, directory, it.removeSurrounding("\"")) == trackId }
+            .minByOrNull { it.length }
+    }
+}
+
+private fun playlistEntryPath(root: PlaylistRoot, directory: List<String>, entry: String): List<String>? {
+    val path = entry.replace('\\', '/')
+    val windows = windowsAbsolute.containsMatchIn(path)
+    if (path.startsWith("//") || (!windows && otherAbsolute.containsMatchIn(path))) return null
+    val absolute = windows || path.startsWith('/')
+    if (absolute && !root.volumeRelative) return null
+    val components = if (windows) path.substring(3) else path
+    return normalizePlaylistPath(if (absolute) emptyList() else root.directories + directory, components)
+}
+
+private fun relativePlaylistReference(parent: List<String>, path: List<String>): String? {
+    if (path.any { it.any { char -> char == '\r' || char == '\n' || char == '\\' } }) return null
+    val shared = parent.zip(path).takeWhile { (left, right) -> left == right }.size
+    val relative = (List(parent.size - shared) { ".." } + path.drop(shared)).joinToString("/")
+    return relative.takeIf { it.isNotEmpty() }?.let(::playlistReference)
+}
+
+private fun playlistReference(path: String): String {
+    val reference = if (path.startsWith('#') || otherAbsolute.containsMatchIn(path) || path.startsWith('"')) "./$path" else path
+    return if (reference != reference.trim()) "\"$reference\"" else reference
+}
+
+internal fun exportTrackReference(
+    destination: PlaylistRoot?, track: LibraryRecord?, roots: Map<String, PlaylistRoot>,
+    source: PlaylistRoot? = null, directory: List<String> = emptyList(), original: String? = null
+): String {
+    val paths = track?.let { record ->
+        record.paths.mapNotNull { path -> roots[path.source]?.let { it to (path.names + record.filename) } }
+    }.orEmpty()
+    val relative = paths.mapNotNull { (root, path) ->
+        if (root.volume == destination?.volume) relativePlaylistReference(destination.directories, root.directories + path)
+        else null
+    }.minByOrNull { it.length }
+    if (relative != null) return relative
+    val fallback = paths.firstNotNullOfOrNull { (_, path) -> relativePlaylistReference(emptyList(), path) }
+    if (fallback != null) return fallback
+
+    // A missing entry can still be rebased from its last known directory.
+    if (source != null && original != null) {
+        val full = playlistEntryPath(source, directory, original)
+        if (full != null) {
+            if (source.volume == destination?.volume) {
+                relativePlaylistReference(destination.directories, full)?.let { return it }
+            }
+            if (full.take(source.directories.size) == source.directories) {
+                relativePlaylistReference(emptyList(), full.drop(source.directories.size))?.let { return it }
+            }
+        }
+        // Keep opaque references intact when no trustworthy path can be derived.
+        return if (original.startsWith('#') || original.startsWith('"') || original != original.trim()) "\"$original\"" else original
+    }
+    error("A track has no exportable library path.")
+}
+
+private fun List<String>.foldCase() = map { it.lowercase(Locale.ROOT) }
+
+private fun normalizePlaylistPath(base: List<String>, path: String): List<String>? {
+    val result = base.toMutableList()
+    for (part in path.split('/')) when (part) {
+        "", "." -> Unit
+        ".." -> if (result.isEmpty()) return null else result.removeAt(result.lastIndex)
+        else -> result += part
+    }
+    return result.takeIf { it.isNotEmpty() }
+}
+
+internal class PlaylistWrite(original: ByteArray, baseline: ByteArray, intended: ByteArray) {
+    val original = original
+    private val baseline = baseline
+    private val intended = intended
+
+    fun isInterrupted(current: ByteArray): Boolean = !current.contentEquals(original) &&
+        (current.contentEquals(baseline) || looksLikeInterruptedWrite(current, baseline, intended))
+}
+
+private fun looksLikeInterruptedWrite(current: ByteArray, original: ByteArray, intended: ByteArray): Boolean {
+    if (current.contentEquals(original) || current.contentEquals(intended)) return false
+    // A sequential in-place write leaves a prefix of the new bytes and, when
+    // interrupted before truncation, a suffix of the original at the same offset.
+    var prefix = 0
+    while (prefix < minOf(current.size, intended.size) && current[prefix] == intended[prefix]) prefix++
+    return prefix == current.size || (current.size == original.size &&
+        (prefix until current.size).all { current[it] == original[it] })
+}
+
+internal sealed interface PortablePlaylistEdit {
+    val playlist: IndexedPlaylist
+    val source get() = playlist.source
+    data class Add(override val playlist: IndexedPlaylist, val trackId: String) : PortablePlaylistEdit
+    data class Remove(override val playlist: IndexedPlaylist, val index: Int) : PortablePlaylistEdit
+    data class Move(override val playlist: IndexedPlaylist, val from: Int, val to: Int) : PortablePlaylistEdit
+    data class Delete(override val playlist: IndexedPlaylist) : PortablePlaylistEdit
+    data class Restore(override val playlist: IndexedPlaylist) : PortablePlaylistEdit
+}

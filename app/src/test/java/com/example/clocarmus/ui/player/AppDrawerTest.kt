@@ -8,10 +8,49 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import javax.imageio.ImageIO
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppDrawerTest {
+    @Test fun dockArtworkHasTransparentCornersAndAnOpaqueCenter() {
+        val dock = ImageIO.read(File("src/main/res/drawable-nodpi/drawer_dock_panel.png"))
+        for (x in listOf(0, dock.width - 1)) {
+            for (y in listOf(0, dock.height - 1)) {
+                assertEquals(0, dock.getRGB(x, y) ushr 24)
+            }
+        }
+        assertEquals(255, dock.getRGB(dock.width / 2, dock.height / 2) ushr 24)
+    }
+
+    @Test fun dockTargetUsesTheNearestSlotAndClampsToTheCurrentPage() {
+        assertEquals(0, dockReorderTarget(0, 225f, 9))
+        assertEquals(1, dockReorderTarget(0, 226f, 9))
+        assertEquals(1, dockReorderTarget(0, 439f, 9))
+        assertEquals(2, dockReorderTarget(0, 440f, 9))
+        assertEquals(7, dockReorderTarget(1, 860f, 9))
+        assertEquals(8, dockReorderTarget(2, 860f, 9))
+        assertEquals(0, dockReorderTarget(0, 0f, 9))
+    }
+
+    @Test fun savingDraftKeepsUnavailableIdentitiesAndReconcilesPinChangesDuringEditing() {
+        val initial = (1..9).map { "package/$it" }
+        val catalog = DrawerCatalog().apply { loadPins(initial) }
+        val draft = movedRowPreview(initial, 0, 8)
+        assertEquals(initial, catalog.pins)
+        assertTrue(catalog.pinWrites.tryReceive().isFailure)
+
+        catalog.unpin("package/3")
+        catalog.togglePin("package/new")
+        catalog.savePinOrder(draft)
+
+        val expected = draft - "package/3" + "package/new"
+        assertEquals(expected, catalog.pins)
+        assertEquals(expected, catalog.pinWrites.tryReceive().getOrThrow())
+    }
+
     @Test fun gridAndDockPageRangesCoverEveryEntryInOrder() {
         for (capacity in listOf(DRAWER_APPS_PER_PAGE, DRAWER_PINS_PER_PAGE)) {
             for (size in 0..40) {

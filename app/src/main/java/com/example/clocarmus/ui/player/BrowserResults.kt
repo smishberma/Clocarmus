@@ -17,7 +17,7 @@ internal class BrowserResults<T>(val query: String, val content: T)
 internal fun <T> rememberBrowserResults(
     vararg inputs: Any?,
     query: String,
-    calculate: () -> T
+    calculate: suspend () -> T
 ): BrowserResults<T>? = produceState<BrowserResults<T>?>(null, query, *inputs) {
     // A superseded calculation is cancelled at the dispatcher boundary before it can publish.
     value = withContext(Dispatchers.Default) { BrowserResults(query, calculate()) }
