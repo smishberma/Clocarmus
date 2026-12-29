@@ -30,12 +30,19 @@ internal class PlaybackController(
     private val app: Context,
     private val library: com.example.clocarmus.library.LocalLibrary = (app.applicationContext as ClocarmusApplication).library,
     private val shuffleGenerator: suspend (ShufflePreparationInput) -> List<QueueOccurrence> = ::prepareShuffle,
+    val podcastHistory: PodcastHistory? = null,
     private val openAudio: (Uri) -> android.content.res.AssetFileDescriptor? = { openAudioAsset(app, it) }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private val audio = app.getSystemService(AudioManager::class.java)
-    private val store = PlaybackStore(app)
+    val podcasts get() = podcastHistory != null
+    private val store = PlaybackStore(app, podcasts = podcasts)
+    private var startupEligible = false
+    private var autoplayPolicyEvaluated = false
+    private var autoplayAttempt = false
+    private var startupCancelled = false
+    private var audiblePlayback = false
     private var loaded = false
     private val restorationReady = CompletableDeferred<Unit>()
     private var restoredSession = false
@@ -188,13 +195,14 @@ internal class PlaybackController(
         }
     }
     // External writes supersede a selection. Decoder and library updates can continue while it prepares.
-    private fun <T> externalCommand(state: MutableState<T>): MutableState<T> =
+    private fun <T> externalCommand(state: MutableState<T>, afterChange: () -> Unit = {}): MutableState<T> =
         object : MutableState<T> by state {
             override var value: T
                 get() = state.value
                 set(next) {
                     cancelCollectionSelection()
                     state.value = next
+                    afterChange()
                 }
 
             override fun component2(): (T) -> Unit = { value = it }
@@ -202,6 +210,11 @@ internal class PlaybackController(
 
     private val queueCommand = command(TrackQueue()) { old, next ->
         if (old.currentId != next.currentId || old.current?.trackId != next.current?.trackId) {
+            if (!restoring) {
+                savePodcastPosition(old.current?.trackId)
+                if (podcasts) position = podcastHistory!![next.current?.trackId].resumePosition
+            }
+            audiblePlayback = false
             artworkSelection = ArtworkSelectionTiming(artworkSelection.revision + 1,
                 if (transportSelection) SystemClock.elapsedRealtime() + ALBUM_ART_STABILITY_MS else 0)
         }
@@ -226,7 +239,11 @@ internal class PlaybackController(
         }
     }
     private val playingCommand = command(false) { _, next ->
-        if (!next) { shuffleSuspended = true; allowPausedAdvance = false; invalidateShuffle(); pauseEngine() }
+        if (!next) {
+            audiblePlayback = false
+            shuffleSuspended = true; allowPausedAdvance = false; invalidateShuffle(); pauseEngine()
+            savePodcastPosition()
+        }
         else shuffleSuspended = false
     }
     private val positionCommand = command(0f) { _, _ ->
@@ -245,7 +262,7 @@ internal class PlaybackController(
     }
     val queueState = externalCommand(queueCommand)
     val playingState = externalCommand(playingCommand)
-    val positionState = externalCommand(positionCommand)
+    val positionState = externalCommand(positionCommand) { savePodcastPosition() }
     val repeatState = command(0) { _, _ -> invalidateShuffle() }
     private var queue by queueCommand
     private var playing by playingCommand
@@ -262,10 +279,14 @@ internal class PlaybackController(
         scope.launch {
             val initialRevision = revision
             val saved = withContext(Dispatchers.IO) { runCatching {
-                store.load() ?: loadDemoSession(app.getSharedPreferences("demo-session", 0))
+                store.load() ?: if (podcasts) null else loadDemoSession(app.getSharedPreferences("demo-session", 0))
                     ?.takeIf { it.queue.entries.all { entry -> entry.trackId.startsWith("local:") } }
                     ?.let { PlaybackCheckpoint(it) }
             } }
+            podcastHistory?.let { it.initialize(withContext(Dispatchers.IO) { it.readFromDisk() }) }
+            startupEligible = saved.getOrNull()?.let {
+                it.wasPlaying && !it.ended && !it.session.queue.resumeAfterStop && !store.recovered
+            } == true && !startupCancelled
             restoredSession = saved.isFailure || saved.getOrNull() != null
             if (revision == initialRevision) {
                 restoring = true
@@ -377,7 +398,7 @@ internal class PlaybackController(
                         positionStateInternal(seconds)
                     }
                 }
-                if (++ticks % 20 == 0 && playing) { checkpoint(); host?.publish() }
+                if (++ticks % 20 == 0 && playing) { savePodcastPosition(); checkpoint(); host?.publish() }
             }
         }
     }
@@ -389,9 +410,13 @@ internal class PlaybackController(
         position = seconds
         reporting = false
     }
+    private fun savePodcastPosition(id: String? = queue.current?.trackId) {
+        podcastHistory?.savePosition(id, position)
+    }
+
     private fun checkpoint() {
         if (loaded && allowCheckpoint && !reporting) writes.trySend(PendingCheckpoint(writeGeneration.get(), PlaybackCheckpoint(DemoSession(queue, position, shuffleState.value, repeatState.value), ended, shuffleBoundary,
-            ShuffleSession(collection, retained, generatedOrder, lastAudible, orderingRequested, freshSelection, generatedRevision), remainderAdvancePending, remainderAdvanceAutomatic)))
+            ShuffleSession(collection, retained, generatedOrder, lastAudible, orderingRequested, freshSelection, generatedRevision), remainderAdvancePending, remainderAdvanceAutomatic, audiblePlayback || startupEligible)))
     }
 
     private fun applyFolderFilter(excluded: Set<String>) {
@@ -413,7 +438,7 @@ internal class PlaybackController(
         val id = queue.current?.trackId ?: return
         if (!snapshot.ready || snapshot.tracksById[id]?.available == true) return
         if (playing || previouslyAvailable) playing = false // Reconnection always needs an explicit Play.
-        if (id !in snapshot.byId) {
+        if (!podcasts && id !in snapshot.byId) {
             queue = queue.copy(currentId = null, stopAfterId = null, resumeAfterStop = false)
             position = 0f
         }
@@ -435,6 +460,12 @@ internal class PlaybackController(
         startCollectionSelection(source) { snapshot, shuffled ->
             prepareSelectedQueue(ids, selected, snapshot, shuffled)
         }
+
+    fun selectPodcastEpisode(ids: List<String>, episode: String, onSelected: () -> Unit) {
+        startCollectionSelection(ShuffleCollection(kind = "snapshot"), onSelected = onSelected) { snapshot, _ ->
+            prepareSelectedQueue(ids, episode, snapshot, shuffled = false)
+        }
+    }
 
     fun selectPlaylistOccurrence(
         ids: List<String>, index: Int, source: ShuffleCollection, onSelected: () -> Unit
@@ -477,15 +508,19 @@ internal class PlaybackController(
         onSelected: () -> Unit = {}, prepare: (LibrarySnapshot, Boolean) -> SelectedQueue?
     ): Job {
         cancelPendingPlaybackRequest()
+        startupCancelled = true
+        startupEligible = false
+        autoplayAttempt = false
+        val originalOrder = forceOriginalOrder || podcasts
         val job = scope.launch {
             try {
                 restorationReady.await()
                 while (true) {
                     val snapshot = library.state.value
-                    val shuffled = shuffleState.value && !forceOriginalOrder
+                    val shuffled = shuffleState.value && !originalOrder
                     val selected = withContext(Dispatchers.Default) { prepare(snapshot, shuffled) }
                     if (!snapshot.sharesTrackInputsWith(library.state.value) ||
-                        shuffled != (shuffleState.value && !forceOriginalOrder)) continue
+                        shuffled != (shuffleState.value && !originalOrder)) continue
                     if (selected == null) {
                         notice = "Track unavailable"
                         return@launch
@@ -495,7 +530,7 @@ internal class PlaybackController(
                     settingCollection = true
                     try {
                         bindCollection(source, selected.ids)
-                        if (forceOriginalOrder) shuffleState.value = false
+                        if (originalOrder) shuffleState.value = false
                         shuffleBoundary = false
                         remainderAdvancePending = false
                         queue = selected.queue
@@ -505,7 +540,7 @@ internal class PlaybackController(
                     orderingRequested = shuffled
                     freshSelection = true
                     shuffleSuspended = false
-                    position = 0f
+                    position = selectionPosition(queue.current?.trackId)
                     playing = true
                     schedule()
                     onSelected()
@@ -648,6 +683,7 @@ internal class PlaybackController(
         generatedRevision = 0
         historicalRevision = 0
         invalidateShuffle()
+        if (podcasts) return
         val epoch = collectionEpoch
         historyJob?.cancel()
         val pending = history ?: pendingHistories[source.key]
@@ -683,7 +719,7 @@ internal class PlaybackController(
         membershipJob?.cancel()
         membershipSnapshot = null
         membershipReady = false
-        if (!snapshot.ready) return
+        if (!snapshot.ready || podcasts) return
         // All Tracks already has its current pass. Resolve the live library only for Repeat All.
         if (collection.kind == "all") {
             if (shuffleState.value && repeatState.value == 2) schedule()
@@ -879,10 +915,54 @@ internal class PlaybackController(
         schedule()
     }
 
+    private fun selectionPosition(id: String?): Float =
+        podcastHistory?.get(id)?.resumePosition ?: 0f
+
+    suspend fun startupAutoplay(enabled: Boolean) {
+        if (autoplayPolicyEvaluated) return
+        autoplayPolicyEvaluated = true
+        restorationReady.await()
+        if (enabled && startupEligible) {
+            // Wait for the startup pass to validate cached availability. This is a single attempt.
+            combine(library.completedScan, library.state) { scan, snapshot ->
+                scan != null || (snapshot.ready && snapshot.summary.incomplete && !snapshot.summary.running)
+            }.first { it }
+        }
+        val eligible = enabled && startupEligible
+        startupEligible = false
+        if (eligible && queue.current?.trackId?.let(available) == true) {
+            autoplayAttempt = true
+            startPlayback()
+        }
+        checkpoint()
+    }
+
+    fun markPodcast(id: String, finished: Boolean) {
+        val history = podcastHistory ?: return
+        if (!finished && queue.current?.trackId == id) {
+            pause()
+            position = 0f
+        }
+        history.update(id) {
+            it.copy(status = if (finished) PodcastStatus.Finished else PodcastStatus.Unplayed,
+                position = if (finished) positionForFinished(id) else 0f)
+        }
+    }
+
+    private fun positionForFinished(id: String) =
+        library.state.value.tracksById[id]?.durationSeconds?.toFloat() ?: 0f
+
     fun play() {
+        startupCancelled = true
+        startupEligible = false
+        autoplayAttempt = false
+        startPlayback()
+    }
+
+    private fun startPlayback() {
         cancelPendingPlaybackRequest()
         if (!loaded) { playAfterLoad = true; return }
-        if (queue.current == null) { notice = "Select a track to start playback."; return }
+        if (queue.current == null) { notice = if (podcasts) "Select an episode to start playback." else "Select a track to start playback."; return }
         if (!available(queue.current!!.trackId)) { notice = "Track unavailable"; return }
         failed.clear()
         allowPausedAdvance = false
@@ -910,13 +990,29 @@ internal class PlaybackController(
                 queue = queue.copy(currentId = first.id, resumeAfterStop = false, scheduledIds = emptyList(),
                     consumedIds = emptySet(), replayIds = emptySet())
             } else queue = next
-            position = 0f
+            position = selectionPosition(queue.current?.trackId)
         } else if (ended) { position = 0f; ended = false; releaseEngine() }
+        else if (podcastHistory?.get(queue.current?.trackId)?.status == PodcastStatus.Finished) {
+            position = 0f
+        }
         else if (durationMs() > 0 && position * 1000 >= durationMs()) { playing = true; complete(); return }
         playing = true
         schedule()
     }
-    fun pause() { cancelPendingPlaybackRequest(); playAfterLoad = false; allowPausedAdvance = false; shuffleSuspended = true; invalidateShuffle(); playing = false; checkpoint(); host?.publish() }
+    fun pause() {
+        startupCancelled = true
+        startupEligible = false
+        autoplayAttempt = false
+        cancelPendingPlaybackRequest()
+        playAfterLoad = false
+        allowPausedAdvance = false
+        shuffleSuspended = true
+        invalidateShuffle()
+        playing = false
+        savePodcastPosition()
+        checkpoint()
+        host?.publish()
+    }
     fun selectOccurrence(id: String) {
         cancelPendingPlaybackRequest()
         val occurrence = queue.entries.firstOrNull { it.id == id } ?: return
@@ -926,10 +1022,17 @@ internal class PlaybackController(
         artworkSelection = ArtworkSelectionTiming(artworkSelection.revision + 1)
         if (id == queue.currentId) { play(); return }
         queue = queue.select(id).copy(stopAfterId = null)
-        position = 0f
+        position = selectionPosition(occurrence.trackId)
         playing = true
     }
-    fun step(direction: Int) = advance(direction, transport = true)
+    fun step(direction: Int) {
+        if (!podcasts) advance(direction, transport = true)
+        else if (queue.current?.trackId?.let(available) == true) {
+            val limit = durationMs() / 1000f
+            positionState.value = (position + if (direction < 0) -10f else 30f)
+                .coerceIn(0f, if (limit > 0f) limit else Float.MAX_VALUE)
+        }
+    }
 
     private fun advance(direction: Int, transport: Boolean) {
         cancelPendingPlaybackRequest(cancelSelection = transport)
@@ -995,7 +1098,7 @@ internal class PlaybackController(
             pauseEngine(); return
         }
         host?.publish()
-        if (!focus && !requestFocus()) { notice = "Audio is busy. Press Play after the interruption."; playing = false; return }
+        if (!focus && !requestFocus()) { notice = "Audio is busy. Press Play after the interruption."; pause(); return }
         if (player == null) prepare()
         else if (prepared) {
             val engine = player ?: return
@@ -1012,7 +1115,8 @@ internal class PlaybackController(
         val record = library.state.value.byId[queue.current?.trackId] ?: return
         val engine = MediaPlayer()
         player = engine; engineOccurrence = queue.currentId; prepared = false; newStart = true
-        engine.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        engine.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(if (podcasts) AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC).build())
         engine.setWakeMode(app, PowerManager.PARTIAL_WAKE_LOCK)
         engine.setOnPreparedListener {
             if (player === it) {
@@ -1046,12 +1150,17 @@ internal class PlaybackController(
         try {
             engine.setVolume(if (ducked) .2f else 1f, if (ducked) .2f else 1f)
             engine.start()
+            audiblePlayback = true
+            val resumingStartup = autoplayAttempt
+            autoplayAttempt = false
             val audible = queue.current?.trackId
             if (lastAudible != audible) { lastAudible = audible; if (!orderingRequested) invalidateShuffle(); schedule() }
+            podcastHistory?.update(audible) { it.copy(status = PodcastStatus.InProgress, position = position) }
             if (newStart) {
                 newStart = false
                 val track = library.state.value.tracksById[queue.current?.trackId]
-                if (track != null) scope.launch {
+                checkpoint()
+                if (track != null && !resumingStartup) scope.launch {
                     runCatching { library.editPlaylists { it.playbackStarted(track, System.currentTimeMillis()) } }
                         .onFailure { warning = "Recently played could not be saved." }
                 }
@@ -1061,6 +1170,7 @@ internal class PlaybackController(
     private fun complete() {
         allowPausedAdvance = false
         if (prepared) positionStateInternal(durationMs() / 1000f)
+        podcastHistory?.update(queue.current?.trackId) { it.copy(status = PodcastStatus.Finished, position = position) }
         if (orderingRequested && queue.currentId != queue.stopAfterId &&
             (repeatState.value != 1 || queue.scheduledIds.isNotEmpty())) {
             remainderAdvancePending = true
@@ -1078,11 +1188,17 @@ internal class PlaybackController(
         val result = queue.complete(repeatState.value, available)
         queue = result.queue
         releaseEngine()
-        if (result.playing) { position = 0f; playing = true; schedule() }
+        if (result.playing) { position = selectionPosition(queue.current?.trackId); playing = true; schedule() }
         else { ended = !queue.resumeAfterStop; playing = false; checkpoint() }
     }
     private fun recover() {
         if (!playing) { releaseEngine(); return }
+        if (autoplayAttempt) {
+            pause()
+            releaseEngine()
+            notice = if (podcasts) "Episode unavailable" else "Track unavailable"
+            return
+        }
         val rejected = queue.currentId
         val attempted = failed + listOfNotNull(rejected)
         releaseEngine()
@@ -1091,7 +1207,7 @@ internal class PlaybackController(
         if (next == null) { queue = queue.step(1) { false }; playing = false; notice = "No remaining track could play." }
         else {
             queue = queue.select(next.id).copy(stopAfterId = queue.stopAfterId?.takeUnless { it == rejected }, scheduledIds = queue.scheduledIds - attempted)
-            failed.addAll(attempted); position = 0f; schedule()
+            failed.addAll(attempted); position = selectionPosition(next.trackId); schedule()
         }
     }
     private fun pauseEngine() {
@@ -1153,6 +1269,12 @@ internal class PlaybackController(
         withContext(Dispatchers.IO) { writeMutex.withLock { store.save(empty); store.clearHistory(); store.save(empty) } }
     }
     fun hostReady(service: PlaybackHost) { host = service; schedule() }
+    fun leaveMode() {
+        pause()
+        releaseEngine()
+        host = null
+    }
+    fun currentTrack(): TrackMenuEntry? = library.state.value.tracksById[queue.current?.trackId]
     internal val isClosed get() = scope.coroutineContext[Job]?.isCancelled == true
     internal suspend fun awaitClosed() { scope.coroutineContext[Job]?.join() }
     internal fun close() { pause(); releaseEngine(); scope.cancel(); handler.removeCallbacks(reconcile) }

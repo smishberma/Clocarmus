@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
 import kotlin.math.acos
 
+internal const val VOLUME_TRACK_HEIGHT = 61f
+
 @Composable
 internal fun MediaVolumeSlider(
     state: MediaVolumeSliderState,
@@ -54,7 +56,7 @@ internal fun PlayerSlider(value: Float, onValueChange: (Float) -> Unit, modifier
     val currentGestureKey by rememberUpdatedState(gestureKey)
     var dragValue by remember(gestureKey, enabled) { mutableStateOf<Float?>(null) }
     val displayedValue = dragValue ?: currentValue
-    val trackHeight = (if (volume) 61f else 49f) * scale
+    val trackHeight = (if (volume) VOLUME_TRACK_HEIGHT else 49f) * scale
     val density = LocalDensity.current
     val trackPx = with(density) { trackHeight.dp.toPx() }
     // Preserve the seek grab area established by the former 66-pixel thumb.

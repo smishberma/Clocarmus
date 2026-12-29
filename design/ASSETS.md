@@ -344,3 +344,10 @@ its rounded outline. The pill shows a white fill while pressed. Regenerate the F
 surfaces with `scripts/compare-main-player.py --screen folder-filter-enabled --install`.
 The same script accepts `folder-filter-disabled`, `folder-filter-active` and
 `folder-filter-menu`. These screens use debug fixtures with separate preview state.
+
+
+Import Podcast Mode assets with
+`python3 scripts/import-player-assets.py --group podcast-mode`.
+The script converts the supplied SVGs to vector drawables with their gradients
+and outlined lettering. Compose draws the changing episode progress arc over
+the imported in-progress icon.

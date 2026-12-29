@@ -95,12 +95,15 @@ internal class PlayerGrid(width: Float, height: Float) {
 
 /** Normal transport observes the process playback session; reference previews use local fixtures. */
 @Composable
-internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Boolean = false, tracksPreview: Boolean = false, artistsPreview: String? = null, albumsPreview: String? = null, playlistsPreview: String? = null, genresPreview: String? = null, collectionsPreview: String? = null, foldersPreview: String? = null, queuePreview: Boolean = false, settingsPreview: String? = null, initialPlaylists: PlaylistLibrary? = null, onPlaylistsChanged: (PlaylistLibrary) -> Unit = {}, freshStartup: Boolean = false) {
+internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Boolean = false, tracksPreview: Boolean = false, artistsPreview: String? = null, albumsPreview: String? = null, playlistsPreview: String? = null, genresPreview: String? = null, collectionsPreview: String? = null, foldersPreview: String? = null, queuePreview: Boolean = false, settingsPreview: String? = null, initialPlaylists: PlaylistLibrary? = null, onPlaylistsChanged: (PlaylistLibrary) -> Unit = {}, freshStartup: Boolean = false, podcasts: Boolean = false) {
     val context = LocalContext.current
     val fixture = referencePreview || menuPreview || tracksPreview || artistsPreview != null || albumsPreview != null || playlistsPreview != null || genresPreview != null || collectionsPreview != null || foldersPreview != null || settingsPreview != null || queuePreview
-    val repository = remember { (context.applicationContext as com.example.clocarmus.ClocarmusApplication).library }
+    val owner = context.applicationContext as com.example.clocarmus.ClocarmusApplication
+    val repository = remember(podcasts) { if (podcasts) owner.podcastLibrary else owner.library }
+    val podcastSource = owner.podcastDirectory?.uri
+    val podcastPicker = rememberPodcastDirectoryPicker { owner.switchPodcastMode(true, showBrowser = true) }
     val librarySnapshot by repository.state.collectAsState()
-    val portableActions = if (fixture) null else rememberPortablePlaylistActions(repository)
+    val portableActions = if (fixture || podcasts) null else rememberPortablePlaylistActions(repository)
     val portablePlaylists = if (fixture) emptyList() else librarySnapshot.portablePlaylists
     val filterPreview = if (referencePreview) (context as? com.example.clocarmus.MainActivity)
         ?.intent?.getStringExtra("filter_preview") else null
@@ -256,7 +259,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val playback = remember { if (fixture) null else (context.applicationContext as com.example.clocarmus.ClocarmusApplication).playback }
+    val playback = remember(podcasts) { if (fixture) null else if (podcasts) owner.podcastPlayback else owner.playback }
     var playing by if (fixture) remember { mutableStateOf(referencePreview) } else playback!!.playingState
     var position by if (fixture) remember { mutableStateOf(113f) } else playback!!.positionState
     var shuffle by if (fixture) remember { mutableStateOf(true) } else playback!!.shuffleState
@@ -300,6 +303,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             if (albumsPreview == "album-tracks") add(BrowserDestination("album-tracks", album = AlbumIdentity("Saffron", "Artist")))
         }
     }) }
+    val podcastRecords = remember(librarySnapshot.records, podcastSource, podcasts) {
+        if (!podcasts) emptyList() else librarySnapshot.records.filter { record ->
+            record.paths.any { it.source == podcastSource } &&
+                record.availability == com.example.clocarmus.library.Availability.AVAILABLE
+        }
+    }
+    val podcastUnavailable = podcasts && podcastSource != null && !librarySnapshot.summary.running &&
+        librarySnapshot.folders.source(podcastSource)?.available == false
     val navigate: (BrowserDestination) -> Unit = { browserStack = ArrayList(browserStack + it) }
     val browsingOpen = menuOpen || browserStack.isNotEmpty()
     val artistStates = rememberSaveableStateHolder()
@@ -313,6 +324,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         }
     }
     val selectedTrackId = queue.current?.trackId
+    var timestampEpisode by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(timestampEpisode, selectedTrackId) {
+        if (timestampEpisode != null && timestampEpisode != selectedTrackId &&
+            browserStack.lastOrNull()?.page == "podcast-timestamps") {
+            browserStack = ArrayList(browserStack.dropLast(1))
+            timestampEpisode = null
+        }
+    }
     val selectedTrack = tracksById[selectedTrackId]?.let { track ->
         // Explicit debug fixture, separate from the embedded-only runtime artwork path.
         if (albumArtPreview && track.id == demoPlayerTrack.id) {
@@ -320,7 +339,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         } else track
     }
     val albumArtBackground = rememberAlbumArtBackground(
-        settings.backgroundType == BackgroundType.ALBUM_ART, selectedTrackId, selectedTrack?.artworkPath,
+        !podcasts && settings.backgroundType == BackgroundType.ALBUM_ART, selectedTrackId, selectedTrack?.artworkPath,
         if (fixture) ArtworkSelectionTiming() else playback!!.artworkSelection)
     val selectedTitle = selectedTrack?.title
     val duration = selectedTrack?.durationSeconds?.takeIf { it > 0 }?.toFloat()
@@ -514,7 +533,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             val selectedStack = browserStack
             val selectingFromTracks = tracksOpen
             playback!!.selectBrowserCollection(tracks, id, source) {
-                if (browserStack === selectedStack && tracksOpen == selectingFromTracks) browsingReturn.trackSelected()
+                if (browserStack === selectedStack && tracksOpen == selectingFromTracks) {
+                    if (podcasts) returnToPlayer() else browsingReturn.trackSelected()
+                }
             }
         } else {
             val playable = playableTrack(tracks, id)
@@ -531,7 +552,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val selectPlaylistOccurrence: (List<TrackMenuEntry>, Int, ShuffleCollection) -> Unit = { tracks, index, source ->
         val selectedStack = browserStack
         playback?.selectPlaylistOccurrence(tracks.trackIdView(), index, source) {
-            if (browserStack === selectedStack) browsingReturn.trackSelected()
+            if (browserStack === selectedStack) {
+                if (podcasts) returnToPlayer() else browsingReturn.trackSelected()
+            }
         }
     }
     val shuffleTracks: (List<TrackMenuEntry>, ShuffleCollection, TrackBrowserResults?) -> Unit = shuffle@{ tracks, source, results ->
@@ -588,9 +611,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     }
     val sourceOpacity by animateFloatAsState(if (overlayDestination == null) 1f else 0f,
         tween(PLAYER_PANE_FADE_DURATION_MS), label = "Source behind track panel")
-    LaunchedEffect(activity?.homeActivation) {
-        if ((activity?.homeActivation ?: 0) > 0) {
+    LaunchedEffect(activity?.homeActivation, owner.openPodcastBrowser) {
+        if (activity?.consumeHomeActivation() == true) {
             if (filterOpen) drawerOpen = false else homeNavigation.returnToPlayer()
+        }
+        if (podcasts && owner.openPodcastBrowser) {
+            returnToPlayer()
+            navigate(BrowserDestination("podcast-browser"))
+            owner.consumePodcastBrowserRequest()
         }
     }
     val settingsShortcut = remember { SettingsShortcut(settingsPreview == "settings-shortcut") }
@@ -607,10 +635,12 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             .observeCompletedTaps(settingsShortcut.open, onTap = settingsShortcut::dismissOutside)
             .observePlayerTouches(inactivity, sliderPointers)
             .observeBrowsingTouches(browsingReturn).observeBrowsingTouches(drawerTimeout).onPreviewKeyEvent { browsingReturn.interaction(); drawerTimeout.interaction(); false }) {
-            settings.background.gradientAsset?.let { asset ->
+            if (podcasts) Image(painterResource(R.drawable.podcast_background), null,
+                Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
+            else settings.background.gradientAsset?.let { asset ->
                 Image(painterResource(asset), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
             }
-            if (settings.backgroundType == BackgroundType.ALBUM_ART) {
+            if (!podcasts && settings.backgroundType == BackgroundType.ALBUM_ART) {
                 AlbumArtBackground(albumArtBackground, blur = settings.blurAlbumArt,
                     visible = paneDestination.root in setOf(PlayerPaneRoot.PLAYER, PlayerPaneRoot.COLLECTIONS, PlayerPaneRoot.QUEUE))
             }
@@ -620,6 +650,21 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                     drawerMenuOpen = false
                 }) {
                     val grid = PlayerGrid(maxWidth.value, maxHeight.value)
+                    val artwork by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, selectedTrack?.artworkPath) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            selectedTrack?.artworkPath?.let { path ->
+                                android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()
+                            }
+                        }
+                    }
+                    val artworkSize = 416f
+                    val artworkTop = if (podcasts) 236f else 185f
+                    val artworkHeight = artwork?.let {
+                        artworkSize * minOf(1f, it.height.toFloat() / it.width)
+                    } ?: artworkSize
+                    val visibleArtworkTop = artworkTop + (artworkSize - artworkHeight) / 2
+                    val volumeTrackBottom = VOLUME_SLIDER_CENTER_Y + VOLUME_TRACK_HEIGHT / 2
+                    val podcastPillCenterY = (volumeTrackBottom + visibleArtworkTop) / 2
                     MediaVolumeSlider(
                         volume, grid.place(283f, VOLUME_SLIDER_TOP, 434f, VOLUME_SLIDER_HEIGHT),
                         grid.scale, sliderPointers, onInteraction = browsingReturn::interaction
@@ -697,6 +742,23 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         } else if (destination.page == "filter") {
                                             FolderFilterPane(grid, filterDraft, if (fixture) previewFolders else librarySnapshot.filterFolders,
                                                 filterSaving, { filterDraftJson = it.encode() }, goBack)
+                                        } else if (destination.page == "podcast-onboarding") {
+                                            PodcastOnboarding(grid, goBack) { if (!fixture) podcastPicker() }
+                                        } else if (destination.page == "podcast-browser") {
+                                            PodcastBrowser(grid, podcastRecords, playback!!.podcastHistory!!, selectedTrackId,
+                                                { position }, playing, when {
+                                                    podcastUnavailable -> "Podcast directory unavailable"
+                                                    librarySnapshot.summary.running || !librarySnapshot.ready -> "Scanning podcasts…"
+                                                    else -> "Empty"
+                                                }, goBack, { id, ids ->
+                                                    val selectedStack = browserStack
+                                                    playback.selectPodcastEpisode(ids, id) {
+                                                        if (browserStack === selectedStack) returnToPlayer()
+                                                    }
+                                                }, playback::markPodcast)
+                                        } else if (destination.page == "podcast-timestamps") {
+                                            PodcastTimestamps(grid, selectedTrack?.takeIf { it.id == timestampEpisode }, playback!!.podcastHistory!!, { position },
+                                                { position = it }, goBack, browsingReturn, reportEditing)
                                         } else if (destination.page == "folders") {
                                             FoldersPane(grid, destination.directory, foldersPreview, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack,
@@ -718,7 +780,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                                 }, goBack,
                                                 { navigate(BrowserDestination("playlist-detail", playlistId = it)) }, selectTrack,
                                                 reportEditing, portablePlaylists, portableActions, selectPlaylistOccurrence,
-                                                { tracks, source -> shuffleTracks(tracks, source, null) })
+                                                if (podcasts) null else { tracks, source -> shuffleTracks(tracks, source, null) })
                                         } else if (destination.page.startsWith("album-")) {
                                             AlbumsPane(grid, groups, destination, albumsPreview, selectedTrackId, playing, browsingReturn,
                                                 reportSearch, goBack, navigate, selectTrack, playCollection)
@@ -746,7 +808,10 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && sortedResults?.tracks.orEmpty().isEmpty() && !appliedFilter.enabled) "Add music folders in Settings" else "No matching tracks")
                                 }
                                 if (displayed.root == PlayerPaneRoot.MENU) {
-                                    MenuPane(grid, menuPage, { menuPage = it }, onBack = { browsingReturn.cancel(); menuOpen = false }, onDestination = {
+                                    if (podcasts) PodcastModeMenu(grid, podcastPillCenterY, goBack,
+                                        onPlaylists = { navigate(BrowserDestination("playlist-list")) },
+                                        onExit = { owner.switchPodcastMode(false) })
+                                    else MenuPane(grid, menuPage, { menuPage = it }, onBack = { browsingReturn.cancel(); menuOpen = false }, onDestination = {
                                         browsingReturn.interaction()
                                         if (it == "All tracks") tracksOpen = true
                                         else if (it == "Settings") { browsingReturn.cancel(); navigate(BrowserDestination("settings")) }
@@ -756,17 +821,26 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         else if (it == "Years") navigate(BrowserDestination("year-list"))
                                         else if (it == "Genres") navigate(BrowserDestination("genre-list"))
                                         else if (it == "Albums") navigate(BrowserDestination("album-list"))
+                                        else if (it == "Podcasts") {
+                                            if (!fixture && podcastSource != null) owner.switchPodcastMode(true)
+                                            else navigate(BrowserDestination("podcast-onboarding"))
+                                        }
                                         else if (it == "Playlists") navigate(BrowserDestination("playlist-list"))
                                         else {
                                             dialog = it
                                         }
                                     })
                                 }
-                                if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
-                                    MenuButton(grid, controlOpacity) { closeCollections(); menuPage = 0; menuOpen = true }
+                                if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS ||
+                                    displayed.browser?.page in setOf("podcast-browser", "podcast-timestamps")) {
+                                    MenuButton(grid, controlOpacity) {
+                                        if (podcasts) returnToPlayer()
+                                        closeCollections(); menuPage = 0; menuOpen = true
+                                    }
                                 }
                             }
-                            if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS) {
+                            if (displayed.root == PlayerPaneRoot.PLAYER || displayed.root == PlayerPaneRoot.COLLECTIONS ||
+                                displayed.browser?.page in setOf("podcast-browser", "podcast-timestamps")) {
                                 val showsMembership = !collectionsOpen && selectedTrackId != null &&
                                     membership?.contains(selectedTrackId) == true
                                 AssetButton("Manage playlists", when {
@@ -778,69 +852,86 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     artworkScale = if (showsMembership) 1f else 0.9408f,
                                     state = if (collectionsOpen) "Expanded" else "Collapsed", opacity = controlOpacity,
                                     enabled = selectedTrack != null) {
-                                    if (collectionsOpen) closeCollections() else collectionsTarget = selectedTrackId
+                                    if (collectionsOpen) closeCollections() else {
+                                        if (podcasts) returnToPlayer()
+                                        collectionsTarget = selectedTrackId
+                                    }
                                 }
                             }
                             if (displayed.root == PlayerPaneRoot.PLAYER) {
-                                val artwork by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, selectedTrack?.artworkPath) {
-                                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        selectedTrack?.artworkPath?.let { path ->
-                                            android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()
+                                val artworkPlacement = grid.place(292f, artworkTop, artworkSize, artworkSize)
+                                if (artwork != null) Image(artwork!!, "Album artwork", artworkPlacement, contentScale = ContentScale.Fit)
+                                else Image(painterResource(if (podcasts) R.drawable.podcast_no_album_art
+                                    else R.drawable.player_no_album_art), "No album artwork",
+                                    artworkPlacement, contentScale = ContentScale.Fit)
+                                if (podcasts) {
+                                    PodcastPill(grid, podcastPillCenterY)
+                                    AssetButton("Podcast Browser", R.drawable.podcast_icon, grid,
+                                        PLAYER_LEFT_COLUMN_X, 540f, 72f, opacity = controlOpacity) {
+                                        navigate(BrowserDestination("podcast-browser"))
+                                    }
+                                    AssetButton("Timestamps", R.drawable.podcast_timestamp_icon, grid,
+                                        PLAYER_RIGHT_COLUMN_X, 540f, 60f, opacity = controlOpacity, enabled = selectedTrack != null) {
+                                        timestampEpisode = selectedTrackId
+                                    navigate(BrowserDestination("podcast-timestamps"))
+                                        browsingReturn.trackSelected()
+                                    }
+                                } else {
+                                    AssetButton("Shuffle", if (shuffle) R.drawable.player_shuffle_active else R.drawable.player_shuffle_inactive,
+                                        grid, PLAYER_RIGHT_COLUMN_X, PLAYER_REPEAT_SHUFFLE_Y, ACTIVE_PLAYBACK_TOGGLE_SIZE,
+                                        if (shuffle) "On" else "Off", opacity = controlOpacity) {
+                                        if (!fixture) playback!!.toggleShuffle() else {
+                                            shuffle = !shuffle
+                                            val head = queue.entries.take(queue.currentIndex + 1)
+                                            val tail = queue.entries.drop(queue.currentIndex + 1)
+                                            val scheduled = queue.scheduledIds.mapNotNull { id -> tail.find { it.id == id } }
+                                            val rest = tail.filterNot { it.id in queue.scheduledIds }
+                                            queue = queue.copy(entries = head + scheduled + if (shuffle) rest.shuffled() else rest)
                                         }
                                     }
+                                    AssetButton("Repeat", when (repeat) {
+                                        1 -> R.drawable.player_repeat_one_active
+                                        2 -> R.drawable.player_repeat_active
+                                        else -> R.drawable.player_repeat_inactive
+                                    }, grid, PLAYER_LEFT_COLUMN_X, PLAYER_REPEAT_SHUFFLE_Y,
+                                        if (repeat == 0) 78.3f else ACTIVE_PLAYBACK_TOGGLE_SIZE,
+                                        when (repeat) { 1 -> "Repeat one"; 2 -> "Repeat all"; else -> "Off" },
+                                        opacity = controlOpacity) { repeat = (repeat + 1) % 3 }
+                                    AssetButton("Rewind 10 seconds", R.drawable.player_skip_10sec_backward, grid, PLAYER_LEFT_COLUMN_X, 396f, 85.5f, opacity = controlOpacity) { position = (position - 10).coerceAtLeast(0f) }
                                 }
-                                if (artwork != null) Image(artwork!!, "Album artwork", grid.place(292f, 185f, 416f, 416f), contentScale = ContentScale.Fit)
-                                else Image(painterResource(R.drawable.player_no_album_art), "No album artwork",
-                                    grid.place(292f, 185f, 416f, 416f), contentScale = ContentScale.Fit)
-                                AssetButton("Shuffle", if (shuffle) R.drawable.player_shuffle_active else R.drawable.player_shuffle_inactive,
-                                    grid, PLAYER_RIGHT_COLUMN_X, PLAYER_REPEAT_SHUFFLE_Y, ACTIVE_PLAYBACK_TOGGLE_SIZE,
-                                    if (shuffle) "On" else "Off", opacity = controlOpacity) {
-                                    if (!fixture) playback!!.toggleShuffle() else {
-                                        shuffle = !shuffle
-                                        val head = queue.entries.take(queue.currentIndex + 1)
-                                        val tail = queue.entries.drop(queue.currentIndex + 1)
-                                        val scheduled = queue.scheduledIds.mapNotNull { id -> tail.find { it.id == id } }
-                                        val rest = tail.filterNot { it.id in queue.scheduledIds }
-                                        queue = queue.copy(entries = head + scheduled + if (shuffle) rest.shuffled() else rest)
-                                    }
-                                }
-                                AssetButton("Repeat", when (repeat) {
-                                    1 -> R.drawable.player_repeat_one_active
-                                    2 -> R.drawable.player_repeat_active
-                                    else -> R.drawable.player_repeat_inactive
-                                }, grid, PLAYER_LEFT_COLUMN_X, PLAYER_REPEAT_SHUFFLE_Y,
-                                    if (repeat == 0) 78.3f else ACTIVE_PLAYBACK_TOGGLE_SIZE,
-                                    when (repeat) { 1 -> "Repeat one"; 2 -> "Repeat all"; else -> "Off" },
-                                    opacity = controlOpacity) { repeat = (repeat + 1) % 3 }
-                                AssetButton("Rewind 10 seconds", R.drawable.player_skip_10sec_backward, grid, PLAYER_LEFT_COLUMN_X, 396f, 85.5f, opacity = controlOpacity) { position = (position - 10).coerceAtLeast(0f) }
-                                AssetButton("Queues", R.drawable.player_queue_button, grid, PLAYER_RIGHT_COLUMN_X, 223f, 70f,
+                                AssetButton("Queues", R.drawable.player_queue_button, grid, PLAYER_RIGHT_COLUMN_X, if (podcasts) 344f else 223f, 70f,
                                     opacity = controlOpacity) { queueOpen = true; menuOpen = true; browsingReturn.trackSelected() }
-                                PlayerNotification(grid, appliedFilter.enabled, controlOpacity, openFilter)
-                                AssetButton("Track info", R.drawable.player_info_icon, grid, PLAYER_LEFT_COLUMN_X, 233f, 69f,
+                                if (!podcasts) PlayerNotification(grid, appliedFilter.enabled, controlOpacity, openFilter)
+                                AssetButton("Track info", R.drawable.player_info_icon, grid, PLAYER_LEFT_COLUMN_X, if (podcasts) 349f else 233f, 69f,
                                     opacity = controlOpacity, enabled = selectedTrackId != null) {
                                     browsingReturn.cancel()
                                     openInfo(TrackInfoRequest(selectedTrackId!!, TrackInfoDestination.MAIN_PLAYER))
                                 }
-                                PlayerLabel(selectedTitle ?: if (fixture) "Superman" else "No track selected", grid.place(70f, 623f, 860f, 72f), 54f * grid.scale, bold = true, marquee = true)
-                                val playerArtist = selectedTrack?.artist?.ifBlank { "Unknown artist" }
-                                val playerYear = when {
-                                    settings.hidePlayerYear -> null
-                                    selectedTrack != null -> releaseYear(selectedTrack.year, selectedTrack.tags?.releaseDate) ?: UNKNOWN_YEAR
-                                    fixture -> "2002"
-                                    else -> null
-                                }
-                                PlayerMetadata(
-                                    grid,
-                                    artist = playerArtist ?: if (fixture) demoPlayerTrack.artist else "Unknown artist",
-                                    album = selectedTrack?.album ?: if (fixture) demoPlayerTrack.album else "Unknown album",
-                                    year = playerYear,
-                                    onOpenArtist = playerArtist?.let { artist ->
-                                        {
-                                            browsingReturn.cancel()
-                                            navigate(BrowserDestination("detail", artist = artist))
-                                        }
+                                PlayerLabel(selectedTitle ?: if (podcasts) "No episode selected" else if (fixture) "Superman" else "No track selected", grid.place(70f, if (podcasts) 677f else 623f, 860f, 72f), 54f * grid.scale, bold = true, marquee = true)
+                                if (podcasts) {
+                                    PlayerLabel(if (podcastUnavailable) "Podcast directory unavailable" else selectedTrack?.artist.orEmpty(),
+                                        grid.place(75f, 750f, 850f, 65f), 44f * grid.scale, marquee = true)
+                                } else {
+                                    val playerArtist = selectedTrack?.artist?.ifBlank { "Unknown artist" }
+                                    val playerYear = when {
+                                        settings.hidePlayerYear -> null
+                                        selectedTrack != null -> releaseYear(selectedTrack.year, selectedTrack.tags?.releaseDate) ?: UNKNOWN_YEAR
+                                        fixture -> "2002"
+                                        else -> null
                                     }
-                                )
+                                    PlayerMetadata(
+                                        grid,
+                                        artist = playerArtist ?: if (fixture) demoPlayerTrack.artist else "Unknown artist",
+                                        album = selectedTrack?.album ?: if (fixture) demoPlayerTrack.album else "Unknown album",
+                                        year = playerYear,
+                                        onOpenArtist = playerArtist?.let { artist ->
+                                            {
+                                                browsingReturn.cancel()
+                                                navigate(BrowserDestination("detail", artist = artist))
+                                            }
+                                        }
+                                    )
+                                }
                                 PlayerSlider(if (duration != null) position / duration else 0f,
                                     { if (duration != null) position = it * duration },
                                     grid.place(87f, 966f, 831f, 87f), "Track position", grid.scale,
@@ -873,7 +964,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 record?.let { value = trackFilePath(context.contentResolver, it.uri) ?: it.uri }
                             }
                             TrackInfoPanel(grid, tracksById[request.trackId], infoScroll, closeOptions,
-                                filename = record?.filename, filePath = filePath, fileSizeBytes = record?.size)
+                                filename = record?.filename, filePath = filePath, fileSizeBytes = record?.size, podcasts = podcasts)
                         }
                         if (overlay != null && !overlay.collections && overlay.info == null) TrackOptionsPopup(grid,
                             tracksById[overlay.trackId], closeOptions,
@@ -885,9 +976,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     if (queue.current == null) { playing = false; position = 0f }
                                     queue = optionsOccurrence?.let { queue.scheduleOccurrence(it, stop) } ?: queue.schedule(target.id, stop)
                                     optionsCollections = false; optionsTarget = null; optionsOccurrence = null; optionsCompleted++
-                                    Toast.makeText(context, if (stop) "Will stop after this song" else "Will play next", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, if (!stop) "Will play next" else if (podcasts) "Will stop after this file" else "Will stop after this song", Toast.LENGTH_SHORT).show()
                                 }
-                            }, fromQueue = overlay.occurrence != null,
+                            }, podcasts = podcasts, fromQueue = overlay.occurrence != null,
                             currentOccurrence = overlay.occurrence != null && overlay.occurrence == queue.currentId,
                             onAdd = {
                                 val target = tracksById[optionsTarget]?.takeIf { it.available }
@@ -903,7 +994,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     val wasCurrent = id == queue.currentId
                                     queue = queue.remove(id, available)
                                     if (wasCurrent) {
-                                        position = 0f
+                                        if (!podcasts) position = 0f
                                         if (queue.current == null) playing = false
                                         else if (playing) tracksById[queue.current?.trackId]?.let(recordDemoStart)
                                     }
@@ -924,12 +1015,14 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                 portableActions = portableActions)
                         }
                     }
-                    AssetButton("Previous track", R.drawable.player_skip_back_new, grid, 157f, 1136f, 74f,
+                    AssetButton(if (podcasts) "Rewind 10 seconds" else "Previous track",
+                        if (podcasts) R.drawable.podcast_skip_10s_backwards else R.drawable.player_skip_back_new,
+                        grid, if (podcasts) 227f else 157f, 1136f, if (podcasts) 94f else 74f,
                         pressedTint = PlaybackControlPressedColor) {
                         browsingReturn.interaction()
                         stepTrack(-1)
                     }
-                    PlayPauseButton(grid, playing) {
+                    PlayPauseButton(grid, playing, podcasts) {
                         browsingReturn.interaction()
                         if (!fixture) {
                             if (playing) playback!!.pause() else playback!!.play()
@@ -943,7 +1036,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                             if (playing) tracksById[queue.current?.trackId]?.let(recordDemoStart)
                         }
                     }
-                    AssetButton("Next track", R.drawable.player_skip_next_new, grid, 842f, 1136f, 74f,
+                    AssetButton(if (podcasts) "Forward 30 seconds" else "Next track",
+                        if (podcasts) R.drawable.podcast_skip_30s_forward else R.drawable.player_skip_next_new,
+                        grid, if (podcasts) 787f else 842f, 1136f, if (podcasts) 94f else 74f,
                         pressedTint = PlaybackControlPressedColor) {
                         browsingReturn.interaction()
                         stepTrack(1)
@@ -1041,7 +1136,7 @@ private fun PlayerNotification(grid: PlayerGrid, filterEnabled: Boolean, opacity
 }
 
 @Composable
-private fun PlayPauseButton(grid: PlayerGrid, playing: Boolean, onClick: () -> Unit) {
+private fun PlayPauseButton(grid: PlayerGrid, playing: Boolean, podcasts: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(grid.touchTarget(502f, 1136f, 145f)
@@ -1049,12 +1144,15 @@ private fun PlayPauseButton(grid: PlayerGrid, playing: Boolean, onClick: () -> U
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
         val asset = when {
+            podcasts && playing -> R.drawable.podcast_pause
+            podcasts -> R.drawable.podcast_play
             playing && pressed -> R.drawable.player_pause_button01_pressed
             playing -> R.drawable.player_pause_button01
             pressed -> R.drawable.player_play_button01_pressed
             else -> R.drawable.player_play_button01
         }
-        Image(painterResource(asset), null, Modifier.size((125f * grid.scale).dp))
+        Image(painterResource(asset), null, Modifier.size((125f * grid.scale).dp),
+            colorFilter = if (podcasts && pressed) ColorFilter.tint(PlaybackControlPressedColor) else null)
     }
 }
 
@@ -1111,7 +1209,7 @@ private fun playerTextStyle(size: Float, bold: Boolean = false) = TextStyle(
 )
 
 @Composable
-internal fun PlayerLabel(text: String, modifier: Modifier, size: Float, alignment: Alignment = Alignment.Center, bold: Boolean = false, color: Color = Color.White, marquee: Boolean = false) {
+internal fun PlayerLabel(text: String, modifier: Modifier, size: Float, alignment: Alignment = Alignment.Center, bold: Boolean = false, color: Color = Color.White, marquee: Boolean = false, maxLines: Int = 1) {
     Box(if (marquee) modifier.clipToBounds() else modifier, contentAlignment = alignment) {
         // A new title starts at its beginning with a fresh pause. Keep the marquee on
         // Text so it measures natural width inside the label's bounded viewport.
@@ -1124,7 +1222,7 @@ internal fun PlayerLabel(text: String, modifier: Modifier, size: Float, alignmen
                 velocity = (size * 0.8f).dp
             ) else Modifier,
                 style = playerTextStyle(size, bold).copy(color = color),
-                textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                textAlign = TextAlign.Center, maxLines = maxLines, softWrap = maxLines > 1,
                 overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis)
         }
     }

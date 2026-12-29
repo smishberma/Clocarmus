@@ -27,7 +27,7 @@ internal val LocalTrackOptions = staticCompositionLocalOf { TrackOptionsEntry({}
 @Composable
 internal fun TrackOptionsPopup(grid: PlayerGrid, track: TrackMenuEntry?, onClose: () -> Unit,
     onCollections: () -> Unit, onInfo: () -> Unit, onSchedule: (Boolean) -> Unit,
-    fromQueue: Boolean = false, currentOccurrence: Boolean = false, onAdd: () -> Unit = {}, onRemove: () -> Unit = {}) {
+    fromQueue: Boolean = false, currentOccurrence: Boolean = false, onAdd: () -> Unit = {}, onRemove: () -> Unit = {}, podcasts: Boolean = false) {
     PlayerBackButton(grid, onClose)
     val searchSize = BROWSER_SEARCH_ICON_SIZE
     Image(painterResource(R.drawable.track_search), null,
@@ -43,19 +43,19 @@ internal fun TrackOptionsPopup(grid: PlayerGrid, track: TrackMenuEntry?, onClose
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.options_info_icon), null, Modifier.size((30f * grid.scale).dp))
         Spacer(Modifier.width((18f * grid.scale).dp))
-        PlayerLabel("TRACK OPTIONS", Modifier.fillMaxHeight().offset(y = (-1f * grid.scale).dp), 28f * grid.scale, bold = true)
+        PlayerLabel(if (podcasts) "PODCAST AUDIO OPTIONS" else "TRACK OPTIONS", Modifier.fillMaxHeight().offset(y = (-1f * grid.scale).dp), 28f * grid.scale, bold = true)
     }
     Box(grid.place(86f, 396f, 827f, 126f).clip(RoundedCornerShape((36f * grid.scale).dp)).background(Color.White))
     PlayerLabel(track?.title ?: "Track unavailable", grid.place(125f, 398f, 750f, 76f), 58f * grid.scale,
         alignment = Alignment.CenterStart, color = Color.Black, marquee = true)
-    PlayerLabel(track?.let { "${it.artist} - ${it.album}" } ?: "This track is no longer in the library",
+    PlayerLabel(track?.let { if (podcasts) it.artist else "${it.artist} - ${it.album}" } ?: "This track is no longer in the library",
         grid.place(125f, 474f, 750f, 42f), 34f * grid.scale, alignment = Alignment.CenterStart, color = Color.Black, marquee = true)
     OptionButton(grid, "Save to playlist", 83f, 546f, track != null, onCollections)
     OptionButton(grid, "Play next", 512f, 546f, track?.available == true && !currentOccurrence) { onSchedule(false) }
     OptionButton(grid, "Add to queue", 83f, 644f, !fromQueue && track?.available == true, onAdd)
-    OptionButton(grid, "Stop after this song", 512f, 644f, track?.available == true) { onSchedule(true) }
+    OptionButton(grid, if (podcasts) "Stop after this file" else "Stop after this song", 512f, 644f, track?.available == true) { onSchedule(true) }
     OptionButton(grid, "Remove from queue", 83f, 742f, fromQueue, onRemove)
-    OptionButton(grid, "Track info", 512f, 742f, true, onInfo)
+    OptionButton(grid, if (podcasts) "File info" else "Track info", 512f, 742f, true, onInfo)
 }
 
 @Composable

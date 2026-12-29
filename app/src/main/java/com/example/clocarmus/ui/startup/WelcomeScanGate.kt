@@ -66,7 +66,7 @@ internal fun WelcomeScanGate(
         }
     }
     BackHandler { if (active) cancel() else finish() }
-    LibraryScanScreen(if (cancelRequested && !active) summary.copy(cancelled = true) else summary, if (preview != null) { if (summary.running) 1470 else 1468 } else snapshot.records.size,
+    LibraryScanScreen(if (cancelRequested && !active) summary.copy(cancelled = true) else summary, if (preview != null) { if (summary.running) 1470 else 1468 } else snapshot.indexedTrackCount,
         active, cancelRequested && active, saving || error != null, preview != null, ::cancel,
         onRescan = {
             cancelRequested = false

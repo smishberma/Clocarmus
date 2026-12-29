@@ -19,7 +19,7 @@ import com.example.clocarmus.ui.theme.InterFontFamily
 
 @Composable
 internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, scroll: ScrollState, onClose: () -> Unit, filename: String? = null,
-    filePath: String? = null, fileSizeBytes: Long? = null) {
+    filePath: String? = null, fileSizeBytes: Long? = null, podcasts: Boolean = false) {
     val content = trackInfoContent(track, filename, filePath, fileSizeBytes)
     PlayerBackButton(grid, onClose)
     CollectionsButton("Close", grid, 293f, onClick = onClose)
@@ -28,7 +28,7 @@ internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, scroll: Sc
         verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.options_info_icon), null, Modifier.size((30f * grid.scale).dp))
         Spacer(Modifier.width((22f * grid.scale).dp))
-        PlayerLabel("TRACK INFO", Modifier.fillMaxHeight(), 28f * grid.scale, bold = true)
+        PlayerLabel(if (podcasts) "FILE INFO" else "TRACK INFO", Modifier.fillMaxHeight(), 28f * grid.scale, bold = true)
     }
     Column(grid.place(132f, 389f, 700f, 624f).verticalScroll(scroll)) {
         content.notice?.let {

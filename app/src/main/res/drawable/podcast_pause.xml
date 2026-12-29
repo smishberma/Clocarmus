@@ -1,0 +1,26 @@
+<!-- Loaded with Compose painterResource; gradient/fillType verified on API 23. -->
+<vector xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedAttribute" xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="51.172dp"
+    android:height="51.172dp"
+    android:viewportWidth="13.539"
+    android:viewportHeight="13.539">
+  <path
+      android:pathData="m6.77,0a6.77,6.77 0,0 0,-6.77 6.77,6.77 6.77,0 0,0 6.77,6.77 6.77,6.77 0,0 0,6.77 -6.77,6.77 6.77,0 0,0 -6.77,-6.77zM4.081,3.797h1.918v5.945h-1.918zM7.54,3.797h1.918v5.945h-1.918z"
+      android:strokeLineJoin="round"
+      android:strokeWidth="1.32292"
+      android:strokeColor="#00000000"
+      android:strokeLineCap="round">
+    <aapt:attr name="android:fillColor">
+      <gradient
+          android:startX="4.058"
+          android:startY="3.594"
+          android:endX="4.058"
+          android:endY="20.587"
+          android:type="linear">
+        <item android:offset="0" android:color="#FFFFFFFF"/>
+        <item android:offset="1" android:color="#FF0052CF"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+</vector>

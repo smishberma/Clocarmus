@@ -104,9 +104,11 @@ class PlaybackTest : InstrumentationTestCase() {
         if (::controller.isInitialized && controller.isClosed) runBlocking { controller.awaitClosed() }
         failure?.let { throw it }
     }
-    private fun createController() {
+    private fun createController(podcasts: Boolean = false) {
         main {
-            controller = PlaybackController(context, library, shuffleGenerator = { input ->
+            controller = PlaybackController(context, library,
+                podcastHistory = if (podcasts) PodcastHistory(context) else null,
+                shuffleGenerator = { input ->
                 shuffleCalls++
                 val gate = shuffleGate
                 gate?.await()
@@ -1583,6 +1585,91 @@ class PlaybackTest : InstrumentationTestCase() {
         }
         await { !controller.preparingShuffle }
         main { assertEquals(ids, controller.queueState.value.entries.map { it.trackId }) }
+    }
+
+
+    fun testPodcastAutoplayRequiresPreviouslyPlayingAndKeepsTheRestoredOccurrence() {
+        main { controller.close() }
+        val ids = library.state.value.tracks.map { it.id }
+        val queue = TrackQueue.fromTracks(ids, ids.first())
+        val store = PlaybackStore(context, podcasts = true)
+        val paused = PlaybackCheckpoint(DemoSession(queue, 2f, false, 0))
+        store.save(paused)
+        createController(podcasts = true)
+        runBlocking(Dispatchers.Main) { controller.startupAutoplay(enabled = true) }
+        main {
+            assertFalse(controller.playingState.value)
+            assertEquals(queue, controller.queueState.value)
+            controller.close()
+        }
+
+        PlaybackStore(context, podcasts = true).save(paused.copy(wasPlaying = true))
+        createController(podcasts = true)
+        runBlocking(Dispatchers.Main) { controller.startupAutoplay(enabled = true) }
+        await { controller.playingState.value && controller.positionState.value > 2.1f }
+        main {
+            assertEquals(queue, controller.queueState.value)
+            controller.pause()
+        }
+        await { store.load()?.wasPlaying == false }
+    }
+
+    fun testPodcastQueueResumeCompletionAndPausedTimestampSeek() {
+        val ids = library.state.value.tracks.map { it.id }.reversed()
+        val musicQueue = TrackQueue.fromTracks(ids, ids.last())
+        main {
+            controller.queueState.value = musicQueue
+            controller.positionState.value = 4f
+            controller.repeatState.value = 2
+        }
+        val music = DemoSession(musicQueue, 4f, false, 2)
+        await { PlaybackStore(context).load()?.session == music }
+        main { controller.close() }
+        context.getSharedPreferences("podcast-listening-v1", 0).edit().clear().commit()
+        createController(podcasts = true)
+        val history = controller.podcastHistory!!
+        main {
+            history.update(ids.first()) { it.copy(status = PodcastStatus.InProgress, position = 2f).addTimestamp(2).addTimestamp(2) }
+            controller.selectPodcastEpisode(ids, ids.first()) {}
+        }
+        await { controller.playingState.value && controller.positionState.value > 2.1f }
+        main {
+            assertEquals(ids, controller.queueState.value.entries.map { it.trackId })
+            controller.pause()
+            controller.step(-1)
+            assertEquals(0f, controller.positionState.value, .01f)
+            controller.positionState.value = history[ids.first()].timestamps.single().toFloat()
+            assertFalse(controller.playingState.value)
+            assertEquals(2f, history[ids.first()].position, .01f)
+            controller.play()
+            controller.step(1)
+        }
+        await { controller.queueState.value.current?.trackId == ids.last() && controller.positionState.value > 0f }
+        main {
+            assertEquals(PodcastStatus.Finished, history[ids.first()].status)
+            controller.queueState.value = controller.queueState.value.scheduleOccurrence(controller.queueState.value.currentId!!, true)
+            controller.step(1)
+        }
+        await { !controller.playingState.value && controller.queueState.value.resumeAfterStop }
+        val queue = controller.queueState.value
+        await { PlaybackStore(context, podcasts = true).load()?.session?.queue == queue }
+        assertEquals(music, PlaybackStore(context).load()?.session)
+        main { controller.close() }
+        createController(podcasts = true)
+        main {
+            assertEquals(queue, controller.queueState.value)
+            assertEquals(listOf(2), controller.podcastHistory!![ids.first()].timestamps)
+            assertFalse(controller.playingState.value)
+            controller.selectPodcastEpisode(ids, ids.first()) {}
+        }
+        await { controller.queueState.value.current?.trackId == ids.first() &&
+            controller.podcastHistory!![ids.first()].status == PodcastStatus.InProgress }
+        main {
+            assertTrue(controller.positionState.value < 1f)
+            controller.markPodcast(ids.first(), finished = false)
+            assertEquals(PodcastStatus.Unplayed, controller.podcastHistory!![ids.first()].status)
+            assertEquals(0f, controller.positionState.value, .01f)
+        }
     }
 
 }

@@ -110,6 +110,24 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
     val sources = rememberSourceManagement(OnboardingState(), preview != null)
     SourceManagementError(sources)
     val repository = remember(context) { (context.applicationContext as ClocarmusApplication).library }
+    val owner = context.applicationContext as ClocarmusApplication
+    val selectPodcastDirectory = rememberPodcastDirectoryPicker {}
+    if (prompt == "podcast-directory") {
+        val directory = owner.podcastDirectory
+        val snapshot = if (directory != null) owner.podcastLibrary.state.collectAsState().value else null
+        AlertDialog(onDismissRequest = { prompt = null }, title = { Text("Podcast directory") },
+            text = { Column {
+                Text(directory?.name ?: "No podcast directory selected")
+                when {
+                    snapshot?.summary?.running == true -> Text("Scanning podcasts…")
+                    snapshot?.summary?.incomplete == true -> Text("Podcast directory unavailable or partially scanned")
+                }
+                TextButton(onClick = selectPodcastDirectory) {
+                    Text(if (directory == null) "Select directory" else "Change directory")
+                }
+                TextButton(enabled = directory != null, onClick = { owner.podcastLibrary.refresh() }) { Text("Rescan") }
+            } }, confirmButton = { TextButton(onClick = { prompt = null }) { Text("Close") } })
+    }
     fun rescan(source: String? = null) {
         if (preview == null) {
             repository.refresh(source)
@@ -242,6 +260,9 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                         }
                         SettingsAction("Manage folders", s, icon = R.drawable.folder_folder_icon, navigates = true) {
                             page = "Manage folders"
+                        }
+                        SettingsAction("Podcast directory", s, icon = R.drawable.podcast_icon, navigates = true) {
+                            if (preview == null) prompt = "podcast-directory"
                         }
                     }
                     "Theme" -> themeDestinations.forEach { (destination, icon) ->

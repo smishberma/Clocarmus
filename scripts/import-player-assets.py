@@ -11,7 +11,7 @@ ET.register_namespace('', 'http://www.w3.org/2000/svg')
 ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--group', choices=('main-player', 'menu-page', 'track-menu', 'shared', 'playlists-screen', 'track-collections', 'folders-screen', 'long-press', 'queue-screen', 'settings-screen', 'welcome-onboarding', 'library-scan-onboarding', 'app-drawer', 'about-sreen', 'animated-dividers', 'analog-clocks', 'folder-filter'), help='Import only one asset directory')
+parser.add_argument('--group', choices=('main-player', 'menu-page', 'track-menu', 'shared', 'playlists-screen', 'track-collections', 'folders-screen', 'long-press', 'queue-screen', 'settings-screen', 'welcome-onboarding', 'library-scan-onboarding', 'app-drawer', 'about-sreen', 'animated-dividers', 'analog-clocks', 'folder-filter', 'podcast-mode'), help='Import only one asset directory')
 parser.add_argument('--asset', help='Import only this SVG stem, for example no-album-art')
 args = parser.parse_args()
 
@@ -211,10 +211,10 @@ for source in sorted(assets.rglob('*.svg')):
                         '--export-width=1644', f'--export-filename={target}'], check=True)
         print(target.relative_to(ROOT))
         continue
-    name = source.stem.replace('-', '_')
+    name = (source.stem.removeprefix('podcast-mode-') if asset_group == 'podcast-mode' else source.stem).replace('-', '_')
     if collections_redesign and name.startswith('button_'):
         name = f'panel_{name}'
-    prefix = {'menu-page': 'menu', 'track-menu': 'track', 'playlists-screen': '', 'track-collections': 'collections', 'folders-screen': 'folder', 'long-press': 'options', 'queue-screen': 'queue', 'settings-screen': 'settings', 'welcome-onboarding': 'welcome', 'library-scan-onboarding': 'scan', 'app-drawer': 'drawer', 'folder-filter': 'folder_filter', 'about-sreen': ''}.get(asset_group, 'player')
+    prefix = {'menu-page': 'menu', 'track-menu': 'track', 'playlists-screen': '', 'track-collections': 'collections', 'folders-screen': 'folder', 'long-press': 'options', 'queue-screen': 'queue', 'settings-screen': 'settings', 'welcome-onboarding': 'welcome', 'library-scan-onboarding': 'scan', 'app-drawer': 'drawer', 'folder-filter': 'folder_filter', 'about-sreen': '', 'podcast-mode': 'podcast'}.get(asset_group, 'player')
     prepared = WORK / f'{prefix}_{source.name}'
     # Outlining text preserves Inter lettering in menu/repeat-one without a runtime SVG library.
     # Outline divider strokes too: Android vectors do not support SVG dash arrays.
@@ -225,11 +225,14 @@ for source in sorted(assets.rglob('*.svg')):
     # removed. Scripts have no drawable content and are unsupported by Svg2Vector.
     tree = ET.parse(prepared)
     root = tree.getroot()
-    old_background = FOREGROUND_BACKGROUND_IDS.get((source.parent.name, name))
+    omitted_id = FOREGROUND_BACKGROUND_IDS.get((source.parent.name, name))
+    if source.stem == 'podcast-mode-inprogress-episode':
+        # Compose draws the saved progress arc in place of the mockup's fixed arc.
+        omitted_id = 'circle203'
     for parent in root.iter():
         for child in list(parent):
             if child.tag == '{http://www.w3.org/2000/svg}script' or (
-                old_background is not None and child.get('id') == old_background
+                omitted_id is not None and child.get('id') == omitted_id
             ):
                 parent.remove(child)
     if name == 'audio_mute':
@@ -265,6 +268,7 @@ for source in sorted(assets.rglob('*.svg')):
         ('main-player', 'pause_button01'): ('#ffffff', '#ff7f2a'),
         ('app-drawer', 'menu_button_background'): ('#222233', '#944e20'),
         ('app-drawer', 'search_action_background'): ('#2a2a3c', '#944e20'),
+        ('podcast-mode', 'close_button'): ('#2a2a3c', '#944e20'),
     }.get((asset_group, name))
     if pressed_fills is not None:
         resting_fill, pressed_fill = pressed_fills

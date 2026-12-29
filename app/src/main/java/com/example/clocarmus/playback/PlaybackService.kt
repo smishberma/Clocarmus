@@ -12,7 +12,8 @@ import com.example.clocarmus.R
 
 /** Non-exported host; system media buttons arrive through the active MediaSession token. */
 class PlaybackService : Service(), PlaybackHost {
-    private lateinit var controller: PlaybackController
+    private val owner get() = application as ClocarmusApplication
+    private val controller get() = owner.activePlayback
     private lateinit var session: MediaSession
     private var promoted = false
     private val noisy = object : BroadcastReceiver() {
@@ -20,7 +21,6 @@ class PlaybackService : Service(), PlaybackHost {
     }
     override fun onCreate() {
         super.onCreate()
-        controller = (application as ClocarmusApplication).playback
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("playback", "Music playback", NotificationManager.IMPORTANCE_LOW))
         session = MediaSession(this, "Clocarmus").apply {
@@ -40,7 +40,7 @@ class PlaybackService : Service(), PlaybackHost {
         }
         registerReceiver(noisy, IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         publish() // Promote before requesting audio focus on target 35.
-        controller.hostReady(this)
+        owner.attachPlaybackHost(this)
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -57,8 +57,7 @@ class PlaybackService : Service(), PlaybackHost {
     override fun publish() {
         if (!::session.isInitialized) return
         val playing = this@PlaybackService.controller.playingState.value
-        val queue = this@PlaybackService.controller.queueState.value
-        val track = (application as ClocarmusApplication).library.state.value.tracksById[queue.current?.trackId]
+        val track = controller.currentTrack()
         session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, track?.title ?: "Clocarmus")
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track?.artist.orEmpty())
             .putLong(MediaMetadata.METADATA_KEY_DURATION, (track?.durationSeconds?.toLong() ?: 0) * 1000).build())
@@ -73,9 +72,9 @@ class PlaybackService : Service(), PlaybackHost {
         val notification = builder.setSmallIcon(R.drawable.ic_notification_playback).setContentTitle(track?.title ?: "Clocarmus")
             .setContentText(track?.artist).setContentIntent(launch).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true).setOngoing(playing)
-            .addAction(Notification.Action.Builder(R.drawable.player_skip_back, "Previous", action("previous")).build())
+            .addAction(Notification.Action.Builder(R.drawable.player_skip_back, if (controller.podcasts) "Rewind 10 seconds" else "Previous", action("previous")).build())
             .addAction(Notification.Action.Builder(if (playing) R.drawable.player_pause else R.drawable.player_play, if (playing) "Pause" else "Play", action(if (playing) "pause" else "play")).build())
-            .addAction(Notification.Action.Builder(R.drawable.player_skip_next, "Next", action("next")).build())
+            .addAction(Notification.Action.Builder(R.drawable.player_skip_next, if (controller.podcasts) "Forward 30 seconds" else "Next", action("next")).build())
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build()
         if (playing || !promoted) { startForeground(42, notification); promoted = true }
         else getSystemService(NotificationManager::class.java).notify(42, notification)
@@ -86,7 +85,7 @@ class PlaybackService : Service(), PlaybackHost {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
         unregisterReceiver(noisy)
-        controller.hostDestroyed()
+        owner.detachPlaybackHost(this)
         session.release()
         super.onDestroy()
     }

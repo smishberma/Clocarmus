@@ -36,6 +36,14 @@ class MainActivity : ComponentActivity() {
     internal var homeActivation by mutableStateOf(0)
         private set
 
+    private var handledHomeActivation = 0
+
+    internal fun consumeHomeActivation(): Boolean {
+        if (handledHomeActivation == homeActivation) return false
+        handledHomeActivation = homeActivation
+        return true
+    }
+
     private val homeSelection = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
         if (::launcher.isInitialized) launcher.reconcile()
     }
@@ -55,7 +63,8 @@ class MainActivity : ComponentActivity() {
         }
         launcher = LauncherController(this) { homeSelection.launch(it) }
         if (savedInstanceState == null && (intent.hasCategory(Intent.CATEGORY_HOME) || intent.getBooleanExtra("home_activation", false))) homeActivation++
-        val startup = (application as ClocarmusApplication).startup
+        val owner = application as ClocarmusApplication
+        val startup = owner.startup
         val freshStartup = startup.claimBranding()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         statusBarVisible = getSharedPreferences("player-settings", MODE_PRIVATE).getBoolean("statusBar", false)
@@ -84,32 +93,41 @@ class MainActivity : ComponentActivity() {
                         branding = false
                     }
                 }
+                val podcasts = !referencePreview && owner.podcastMode
+                val startupPlayerReady = !referencePreview && !showWelcome && ready != null && !branding
+                LaunchedEffect(startupPlayerReady) {
+                    if (startupPlayerReady) owner.applyStartupPlaybackPolicy(!setupComplete &&
+                        !intent.hasCategory(Intent.CATEGORY_HOME) && !intent.getBooleanExtra("home_activation", false))
+                }
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    if (!staticSplash && !showWelcome && (ready != null || referencePreview)) MainPlayerScreen(referencePreview,
-                        menuPreview = referencePreview && intent.getBooleanExtra("menu_preview", false),
-                        tracksPreview = referencePreview && intent.getBooleanExtra("tracks_preview", false),
-                        artistsPreview = if (referencePreview) intent.getStringExtra("artists_preview")?.takeIf { it in setOf("artists", "artist-detail", "artist-tracks", "artist-albums") } else null,
-                        albumsPreview = if (referencePreview) intent.getStringExtra("albums_preview")?.takeIf { it in setOf("albums", "album-options", "album-tracks") } else null,
-                        genresPreview = if (referencePreview) intent.getStringExtra("genres_preview")?.takeIf { it in setOf("genres", "genre-options", "genre-tracks", "genre-artists", "genre-albums") } else null,
-                        foldersPreview = if (referencePreview) intent.getStringExtra("folders_preview")?.takeIf { it in setOf("folders", "folder-directory") } else null,
-                        collectionsPreview = if (referencePreview) intent.getStringExtra("collections_preview")?.takeIf { it in setOf("collections-favorites", "collections-empty", "collections-custom", "collections-member") } else null,
-                        playlistsPreview = if (referencePreview) intent.getStringExtra("playlists_preview")?.takeIf { it in setOf("playlists-empty", "playlists", "playlist-favorites", "playlist-added", "playlist-played", "playlist-custom", "playlist-custom-empty", "playlist-favorites-empty", "playlist-added-empty", "playlist-played-empty") } else null,
-                        settingsPreview = if (referencePreview) intent.getStringExtra("settings_preview")?.takeIf {
-                            it in setOf(
-                                "settings", "settings-shortcut", "settings-library", "settings-manage", "settings-folders",
-                                "settings-playback", "settings-screen", "settings-theme", "settings-advanced-disabled",
-                                "settings-advanced-enabled", "settings-about", "settings-developer", "settings-donate",
-                                "settings-background", "settings-background-expanded", "settings-background-solid",
-                                "settings-background-gradient", "settings-clock", "settings-clock-vertical",
-                                "settings-clock-lcd", "settings-clock-dotmatrix", "settings-clock-classic",
-                                "settings-divider-dotted", "settings-divider-squiggly", "settings-divider-beam",
-                                "settings-divider", "settings-divider-animated",
-                            )
-                        } else null,
-                        queuePreview = referencePreview && intent.getBooleanExtra("queue_preview", false),
-                        initialPlaylists = ready?.value,
-                        onPlaylistsChanged = startup::update,
-                        freshStartup = freshStartup && !setupComplete && !(intent.hasCategory(Intent.CATEGORY_HOME) || intent.getBooleanExtra("home_activation", false)) && !intent.getBooleanExtra("boot_open", false))
+                    key(podcasts) {
+                        if (!staticSplash && !showWelcome && (ready != null || referencePreview)) MainPlayerScreen(referencePreview,
+                            menuPreview = referencePreview && intent.getBooleanExtra("menu_preview", false),
+                            tracksPreview = referencePreview && intent.getBooleanExtra("tracks_preview", false),
+                            artistsPreview = if (referencePreview) intent.getStringExtra("artists_preview")?.takeIf { it in setOf("artists", "artist-detail", "artist-tracks", "artist-albums") } else null,
+                            albumsPreview = if (referencePreview) intent.getStringExtra("albums_preview")?.takeIf { it in setOf("albums", "album-options", "album-tracks") } else null,
+                            genresPreview = if (referencePreview) intent.getStringExtra("genres_preview")?.takeIf { it in setOf("genres", "genre-options", "genre-tracks", "genre-artists", "genre-albums") } else null,
+                            foldersPreview = if (referencePreview) intent.getStringExtra("folders_preview")?.takeIf { it in setOf("folders", "folder-directory") } else null,
+                            collectionsPreview = if (referencePreview) intent.getStringExtra("collections_preview")?.takeIf { it in setOf("collections-favorites", "collections-empty", "collections-custom", "collections-member") } else null,
+                            playlistsPreview = if (referencePreview) intent.getStringExtra("playlists_preview")?.takeIf { it in setOf("playlists-empty", "playlists", "playlist-favorites", "playlist-added", "playlist-played", "playlist-custom", "playlist-custom-empty", "playlist-favorites-empty", "playlist-added-empty", "playlist-played-empty") } else null,
+                            settingsPreview = if (referencePreview) intent.getStringExtra("settings_preview")?.takeIf {
+                                it in setOf(
+                                    "settings", "settings-shortcut", "settings-library", "settings-manage", "settings-folders",
+                                    "settings-playback", "settings-screen", "settings-theme", "settings-advanced-disabled",
+                                    "settings-advanced-enabled", "settings-about", "settings-developer", "settings-donate",
+                                    "settings-background", "settings-background-expanded", "settings-background-solid",
+                                    "settings-background-gradient", "settings-clock", "settings-clock-vertical",
+                                    "settings-clock-lcd", "settings-clock-dotmatrix", "settings-clock-classic",
+                                    "settings-divider-dotted", "settings-divider-squiggly", "settings-divider-beam",
+                                    "settings-divider", "settings-divider-animated",
+                                )
+                            } else null,
+                            queuePreview = referencePreview && intent.getBooleanExtra("queue_preview", false),
+                            initialPlaylists = ready?.value,
+                            podcasts = podcasts,
+                            onPlaylistsChanged = startup::update,
+                            freshStartup = freshStartup && !setupComplete && !(intent.hasCategory(Intent.CATEGORY_HOME) || intent.getBooleanExtra("home_activation", false)) && !intent.getBooleanExtra("boot_open", false))
+                    }
                     SideEffect {
                         startupFullscreen = staticSplash || branding || showWelcome
                         hideSystemBars()

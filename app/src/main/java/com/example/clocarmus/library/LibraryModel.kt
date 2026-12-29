@@ -43,7 +43,8 @@ internal data class LibrarySnapshot(
     val summary: ScanSummary = ScanSummary(), val ready: Boolean = false,
     val folderFilter: FolderFilter = FolderFilter(),
     val filterFolders: List<FilterFolder> = emptyList(),
-    val portablePlaylists: List<IndexedPlaylist> = emptyList()
+    val portablePlaylists: List<IndexedPlaylist> = emptyList(),
+    val podcastExcludedIds: Set<String> = emptySet()
 ) {
     constructor(
         records: List<LibraryRecord>, playlists: PlaylistLibrary = PlaylistLibrary(),
@@ -54,6 +55,7 @@ internal data class LibrarySnapshot(
     val records get() = index.all.records
     val byId get() = index.all.byId
     val filteredOutIds get() = index.filteredOutIds
+    val indexedTrackCount get() = records.size - podcastExcludedIds.size
     val tracks get() = index.tracks
     val tracksById get() = index.tracksById
 
