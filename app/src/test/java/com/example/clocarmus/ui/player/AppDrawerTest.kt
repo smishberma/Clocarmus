@@ -10,9 +10,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import javax.imageio.ImageIO
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppDrawerTest {
+    @Test fun dockArtworkHasTransparentCornersAndAnOpaqueCenter() {
+        val dock = ImageIO.read(File("src/main/res/drawable-nodpi/drawer_dock_panel.png"))
+        for (x in listOf(0, dock.width - 1)) {
+            for (y in listOf(0, dock.height - 1)) {
+                assertEquals(0, dock.getRGB(x, y) ushr 24)
+            }
+        }
+        assertEquals(255, dock.getRGB(dock.width / 2, dock.height / 2) ushr 24)
+    }
+
     @Test fun dockTargetUsesTheNearestSlotAndClampsToTheCurrentPage() {
         assertEquals(0, dockReorderTarget(0, 225f, 9))
         assertEquals(1, dockReorderTarget(0, 226f, 9))

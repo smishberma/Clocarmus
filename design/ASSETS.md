@@ -196,7 +196,9 @@ The app-options panel crops the shared gradient to its original rounded shape.
 The dock uses [dock-redesign01.svg](screens/app-drawer/re-design/dock-redesign01.svg)
 with or without pins, clipped to its existing rounded outline. The importer
 exports the dock at its 880-pixel reference width to reduce decoded memory
-while preserving its elliptical highlight and edge details. Regenerate with
+while preserving its elliptical highlight and edge details. Panel exports override
+the SVG page opacity so the dock’s white page cannot bleed into rounded corners
+when scaled. Regenerate with
 `python3 scripts/import-player-assets.py --group app-drawer --asset dock-redesign01`.
 The panel and search dialog use bundled Inter. Pin, Unpin and App info use the
 shared Track Options button artwork, with a white fill and dark labels and icons

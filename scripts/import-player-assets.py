@@ -136,7 +136,7 @@ def export_panel(source, filename, width):
     # Preserve transformed elliptical highlights in the PNG.
     target = DEST.parent / 'drawable-nodpi' / filename
     target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['inkscape', str(source), '--export-type=png',
+    subprocess.run(['inkscape', str(source), '--export-type=png', '--export-background-opacity=0',
                     f'--export-width={width}', f'--export-filename={target}'], check=True)
     print(target.relative_to(ROOT))
 
