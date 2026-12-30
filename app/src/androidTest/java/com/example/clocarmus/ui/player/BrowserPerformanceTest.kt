@@ -17,13 +17,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.example.clocarmus.MainActivity
 import com.example.clocarmus.library.LibraryPath
 import com.example.clocarmus.library.IndexedPlaylist
+import com.example.clocarmus.library.LibraryRecord
 import com.example.clocarmus.library.PortablePlaylistEdit
+import com.example.clocarmus.playback.PodcastHistory
 import com.example.clocarmus.ui.startup.OnboardingFolder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -35,6 +40,66 @@ import kotlinx.coroutines.withContext
 /** A large, generated fixture exercises the real shared browser without library or preference writes. */
 @Suppress("DEPRECATION")
 class BrowserPerformanceTest : InstrumentationTestCase() {
+    fun testPodcastBrowserReopensAtTheCurrentEpisode() {
+        val activity = startPlayer()
+        val records = List(30) { index ->
+            val title = "Episode $index"
+            LibraryRecord(title, title, "", "$title.mp3", 0L, 30L - index, "",
+                TrackMenuEntry(title, "Station", ""), 0L, emptyList())
+        }.reversed()
+        val current = mutableStateOf("Episode 14")
+        val history = PodcastHistory(instrumentation.targetContext)
+        try {
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val grid = PlayerGrid(maxWidth.value, maxHeight.value)
+                        val open = remember { mutableStateOf(false) }
+                        val browserState = rememberSaveableStateHolder()
+                        PlayerPaneCrossfade(open.value) { displayed ->
+                            if (displayed) {
+                                browserState.SaveableStateProvider("podcast-browser") {
+                                    PodcastBrowser(grid, records, history, current.value, { 0f },
+                                        playing = false, active = open.value, message = "Empty",
+                                        onClose = { open.value = false }, onSelect = { _, _ -> },
+                                        onMark = { _, _ -> })
+                                }
+                            } else {
+                                TextButton(onClick = { open.value = true }) { Text("Podcast Browser") }
+                            }
+                        }
+                    }
+                }
+            }
+            click("Podcast Browser")
+            awaitNode("Episode 14")
+            assertNull(find("Episode 0"))
+
+            click("Finished")
+            awaitNode("Empty")
+            click("Close")
+            instrumentation.runOnMainSync { current.value = "Episode 24" }
+            click("Podcast Browser")
+            awaitNode("Episode 24")
+            assertNull(find("Episode 14"))
+
+            SystemClock.sleep(PLAYER_PANE_FADE_DURATION_MS.toLong())
+            tapRail(false, "podcast episodes scrollbar")
+            awaitNode("Episode 0")
+            instrumentation.runOnMainSync { current.value = "Episode 18" }
+            instrumentation.waitForIdleSync()
+            assertNotNull(find("Episode 0"))
+            assertNull(find("Episode 18"))
+
+            click("Close")
+            instrumentation.runOnMainSync { current.value = "Unavailable episode" }
+            click("Podcast Browser")
+            awaitNode("Episode 0")
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     fun testCollectionRowsReuseMembershipAndReflectToggles() {
         val activity = startPlayer()
         val target = "test-track"

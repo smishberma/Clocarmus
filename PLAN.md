@@ -56,6 +56,7 @@ Agreed 2026-12-29 · Implemented. Provide a dedicated offline player for locally
 
 - Match the [podcast main player](design/screens/podcast-mode/podcast-mode-main-screen.png), including its reduced control set, Podcast mode pill below the volume bar and dedicated blue background throughout the mode. Inherit the clock, divider, right-hand-drive layout, status bar and button-fading preferences. Reuse shared volume and seek behavior.
 - Show the Title tag or filename including extension. For the station, use Artist, then Album Artist, then “Unknown”. Omit the episode date on the main player. Use embedded cover art when available and the supplied podcast placeholder otherwise.
+- Show total episode duration as `HH:mm:ss` from one hour onward, with zero-padded hours. Show shorter totals as `m:ss`.
 - Use the supplied 10-second rewind, Play/Pause and 30-second forward artwork. Map hardware Previous and Next, including headset and steering-wheel commands, to the same 10-second rewind and 30-second forward actions while in Podcast Mode.
 - The info button opens the existing Track info panel for the episode. Place Podcast Browser below it. Use the other controls for playlist membership, Queue and timestamps as shown.
 
@@ -63,6 +64,7 @@ Agreed 2026-12-29 · Implemented. Provide a dedicated offline player for locally
 
 - Follow the [browser](design/screens/podcast-mode/podcast-mode-podcast-browser.png) and [empty state](design/screens/podcast-mode/podcast-mode-podcast-browser-empty.png). Provide **All**, **In-progress**, **Unplayed** and **Finished** tabs. Sort each by file modification date, newest first, with alphabetical title order for ties. Show modification date and duration in browser rows.
 - Draw each episode’s progress circle from its saved position and duration, updating the current episode during playback. Use the supplied play icon for unplayed files, pause for in-progress files and check for finished files. Highlight the current episode as shown.
+- Opening Podcast Browser from the player shows **All** and scrolls to the current episode. If the episode is absent or no episode is selected, start at the top.
 - Save positions independently per file during playback and on pause, episode change, mode switch and shutdown. A started, unfinished episode belongs to In-progress. Reaching the end marks it Finished. Long-press offers **Mark as played** and **Mark as unplayed**. Marking unplayed resets the saved position.
 - Tapping an episode immediately starts playback and returns to the podcast player. Resume in-progress episodes at their saved positions. Start unplayed and finished episodes at the beginning. Replaying a finished episode moves it back to In-progress.
 - Build the queue from the selected tab’s displayed order before changing the episode’s status. Keep that order stable as episodes move between tabs. Advance through the queue automatically until it ends or **Stop after this file** takes effect.

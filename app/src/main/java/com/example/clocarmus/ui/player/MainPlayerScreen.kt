@@ -347,7 +347,8 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         !podcasts && settings.backgroundType == BackgroundType.ALBUM_ART, selectedTrackId, selectedTrack?.artworkPath,
         if (fixture) ArtworkSelectionTiming() else playback!!.artworkSelection)
     val selectedTitle = selectedTrack?.title
-    val duration = selectedTrack?.durationSeconds?.takeIf { it > 0 }?.toFloat()
+    val durationSeconds = selectedTrack?.durationSeconds?.takeIf { it > 0 }
+    val duration = durationSeconds?.toFloat()
     var seekPreview by remember(queue.currentId, duration) { mutableStateOf<Float?>(null) }
     val displayedPosition = seekPreview?.let { it * (duration ?: 0f) } ?: position
     val seekable = selectedTrack?.available == true && duration != null
@@ -753,7 +754,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                             PodcastOnboarding(grid, goBack) { if (!fixture) podcastPicker() }
                                         } else if (destination.page == "podcast-browser") {
                                             PodcastBrowser(grid, podcastRecords, playback!!.podcastHistory!!, selectedTrackId,
-                                                { position }, playing, when {
+                                                { position }, playing, displayed == paneDestination, when {
                                                     podcastUnavailable -> "Podcast directory unavailable"
                                                     librarySnapshot.summary.running || !librarySnapshot.ready -> "Scanning podcasts…"
                                                     else -> "Empty"
@@ -944,8 +945,12 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                     grid.place(87f, 966f, 831f, 87f), "Track position", grid.scale,
                                     enabled = seekable, gestureKey = queue.currentId to duration, pointers = sliderPointers,
                                     onPreview = { seekPreview = it })
-                                PlayerLabel(formatPosition(displayedPosition), grid.place(79f, 914f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterStart)
-                                PlayerLabel(duration?.let(::formatPosition) ?: "--:--", grid.place(741f, 914f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterEnd)
+                                PlayerLabel(formatPosition(displayedPosition.toInt()), grid.place(79f, 914f, 180f, 53f), 43f * grid.scale, alignment = Alignment.CenterStart)
+                                PlayerLabel(
+                                    formatPlayerDuration(durationSeconds, podcasts),
+                                    if (podcasts) grid.place(661f, 914f, 260f, 53f) else grid.place(741f, 914f, 180f, 53f),
+                                    43f * grid.scale, alignment = Alignment.CenterEnd
+                                )
                             }
                             if (displayed.root == PlayerPaneRoot.COLLECTIONS) {
                                 TrackCollectionsPopup(grid, membership, displayed.collectionTrack!!,
@@ -1282,7 +1287,11 @@ private fun ClockPane(referencePreview: Boolean, modifier: Modifier, settings: P
     }
 }
 
-private fun formatPosition(position: Float): String {
-    val seconds = position.toInt()
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+internal fun formatPlayerDuration(seconds: Int?, podcasts: Boolean): String = when {
+    seconds == null -> "--:--"
+    podcasts && seconds >= 3600 -> podcastTime(seconds)
+    else -> formatPosition(seconds)
 }
+
+private fun formatPosition(seconds: Int): String =
+    "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

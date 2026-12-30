@@ -149,19 +149,30 @@ private fun PodcastPanel(grid: PlayerGrid, top: Float) {
 @Composable
 internal fun PodcastBrowser(
     grid: PlayerGrid, records: List<LibraryRecord>, history: PodcastHistory, current: String?,
-    position: () -> Float, playing: Boolean, message: String, onClose: () -> Unit,
+    position: () -> Float, playing: Boolean, active: Boolean, message: String, onClose: () -> Unit,
     onSelect: (String, List<String>) -> Unit, onMark: (String, Boolean) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(PodcastTab.All) }
     var options by rememberSaveable { mutableStateOf<String?>(null) }
-    val sorted by produceState(emptyList<LibraryRecord>(), records) {
+    val sorted by produceState<List<LibraryRecord>?>(null, records) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { records.sortedWith(podcastEpisodeOrder) }
     }
     val episodes by remember(sorted, tab, history) {
-        derivedStateOf { if (tab.status == null) sorted else sorted.filter { history[it.id].status == tab.status } }
+        derivedStateOf {
+            val ordered = sorted.orEmpty()
+            if (tab.status == null) ordered else ordered.filter { history[it.id].status == tab.status }
+        }
     }
     val scroll = rememberLazyListState()
-    LaunchedEffect(tab) { scroll.scrollToItem(0) }
+    var revealCurrent by remember(active) { mutableStateOf(active) }
+    LaunchedEffect(revealCurrent, sorted != null) {
+        val ordered = sorted ?: return@LaunchedEffect
+        if (revealCurrent) {
+            tab = PodcastTab.All
+            scroll.requestScrollToItem(ordered.indexOfFirst { it.id == current }.coerceAtLeast(0))
+            revealCurrent = false
+        }
+    }
     PodcastCloseButton(grid.place(296f, 163f, 408f, 100f), onClose)
     PodcastPanel(grid, 294f)
     Row(grid.place(122f, 331f, 756f, 61f).clip(RoundedCornerShape(50)).background(Color.White)
@@ -169,7 +180,13 @@ internal fun PodcastBrowser(
         PodcastTab.entries.forEach { item ->
             PlayerLabel(item.title, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
                 .background(if (tab == item) Color.White else Color.Transparent)
-                .selectable(tab == item, role = Role.Tab) { tab = item },
+                .selectable(tab == item, role = Role.Tab) {
+                    if (tab != item) {
+                        revealCurrent = false
+                        tab = item
+                        scroll.requestScrollToItem(0)
+                    }
+                },
                 23f * grid.scale, color = if (tab == item) Color.Black else Color.White)
         }
     }
@@ -309,5 +326,5 @@ internal fun PodcastTimestamps(
     }
 }
 
-private fun podcastTime(seconds: Int): String =
+internal fun podcastTime(seconds: Int): String =
     String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
