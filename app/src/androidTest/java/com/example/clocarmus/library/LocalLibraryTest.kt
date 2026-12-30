@@ -954,6 +954,53 @@ class LocalLibraryTest : InstrumentationTestCase() {
         assertEquals(0, exported?.size)
     }
 
+    fun testPodcastCoverageReusesMusicScanAndPlaylistUntilOverlapChanges() = runBlocking {
+        repository.close()
+        val prefs = context.getSharedPreferences(PODCAST_DIRECTORY_PREFS, 0)
+        val tree = "content://test.documents/tree/podcasts"
+        val files = TestPlaylistFiles()
+        access.playlists = { listOf("Road.m3u") }
+        access.playlistSize = files.contents!!.size.toLong()
+        var locations = setOf("test.documents:episode")
+        try {
+            saveOnboarding(prefs, OnboardingState(completed = true,
+                folders = listOf(OnboardingFolder(tree, "Podcasts", "Test"))))
+            repository = LocalLibrary(context, access, files, podcastLocations = { locations })
+            awaitIdle { repository.completedScan.value != null }
+            val song = repository.state.value.tracks.single().id
+            val startup = repository.state.value.summary.passId
+            val reads = files.reads.get()
+            assertEquals(1, reads)
+
+            // A fresh set with the same contents is normal after the podcast scan finishes.
+            locations = hashSetOf("test.documents:episode")
+            repository.refreshPodcastSeparation().join()
+            repository.refresh(trigger = ScanTrigger.FOREGROUND)
+            awaitIdle { it.summary.passId > startup }
+            assertEquals(startup + 1, repository.state.value.summary.passId)
+            assertTrue(repository.state.value.summary.diagnostics.contains("triggers=FOREGROUND "))
+            assertEquals(reads, files.reads.get())
+
+            locations = locations + "test.documents:song"
+            repository.refreshPodcastSeparation().join()
+            awaitIdle { it.summary.passId > startup + 1 }
+            assertTrue(repository.state.value.tracks.isEmpty())
+            assertNull(repository.state.value.portablePlaylists.single().trackIds.first())
+            val excluded = repository.state.value.summary.passId
+            val excludedReads = files.reads.get()
+            repository.refresh(trigger = ScanTrigger.FOREGROUND)
+            awaitIdle { it.summary.passId > excluded }
+            assertEquals(excludedReads, files.reads.get())
+
+            locations = emptySet()
+            repository.refreshPodcastSeparation().join()
+            awaitIdle { it.summary.passId > excluded + 1 }
+            assertEquals(song, repository.state.value.portablePlaylists.single().trackIds.first())
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
     fun testPlaylistRefreshUsesVerifiedMetadataAndRechecksManualAndChangedTrackInputs() {
         val files = installPlaylist()
         val song = repository.state.value.tracks.single().id

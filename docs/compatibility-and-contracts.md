@@ -268,7 +268,7 @@ Focus loss pauses and requires explicit Play. Navigation ducking attenuates the 
 - Genuine Shuffle now captures browser provenance/search, refreshes collection membership at shuffled Repeat All, tracks consumption independently from deliberate replay, restores original order on shuffle-off, and persists per-collection generated history. Preparation/activation and both ordering directions run on workers; Queue rows are virtualized. Large identical and single-minority duplicate collections have exact linear sampling policies. General mixed-duplicate feasibility has a cancellable but potentially combinatorial fallback, so arbitrary 100k duplicate-heavy performance is not established. See [full contracts and remaining acceptance](genuine-shuffle.md).
 - Linked structural/cursor persistence, recovery generations, corruption checks and injected write-failure tests are implemented. Further owning-thread/list-memory optimization and physical storage/power-loss acceptance remain required. The full 100k-library lifecycle benchmark was removed from the agenda at the user’s request on 2026-11-12 and is not a pending acceptance requirement. Component measurements do not establish full app scalability.
 
-- On a qualifying fresh foreground start, the existing autoplay preference can resume the active mode's saved occurrence if its checkpoint recorded audible playback and the startup scan validates availability. The attempt is one-shot. A failed attempt, explicit pause, mode switch, consumed Stop after marker or recovered checkpoint restores paused. Ordinary Home activation never requests autoplay. Device-specific sleep/wake integration remains pending.
+- On a qualifying fresh foreground start, the existing autoplay preference can resume the active mode's saved occurrence if its checkpoint recorded audible playback and the startup scan validates availability. Changing the selected occurrence before that check completes cancels eligibility, even for a duplicate of the same track. The attempt is one-shot. A failed attempt, explicit pause, mode switch, consumed Stop after marker or recovered checkpoint restores paused. Ordinary Home activation never requests autoplay. Device-specific sleep/wake integration remains pending.
 - Broader call/output overlap, navigation ducking, denied focus, Bluetooth/USB/SD disconnection, display-off/task-dismissal survival, and notification/hardware-control behavior need modern-Android and physical-device acceptance. No OEM sleep signal is assumed.
 
 ### Initial playback validation
@@ -456,9 +456,18 @@ without interpreting opaque IDs as filesystem paths. Previously indexed podcast
 files are hidden from music results and removed from music playback collections
 while the exclusion is active. The app leaves files on disk intact.
 
+Music startup uses cached podcast coverage. A notification with the same tree
+and observed locations leaves the current music scan and playlist resolver intact.
+Changing either invalidates the resolver and requests a music refresh. Unchanged
+foreground scans can reuse verified portable playlists even with overlapping trees.
+
 The active controller owns the shared service and MediaSession. A mode switch
 pauses and checkpoints the outgoing controller. Podcast media skip commands seek
 by −10 or +30 seconds. Browser selection captures its displayed order before
 the playback status changes, and the shared queue owns subsequent scheduling
 and occurrence edits. Bookmarks are whole-second offsets stored by stable
-episode ID. Timestamp jumps preserve transport state.
+episode ID. Timestamp jumps preserve transport state. An explicit seek on a
+finished episode sets the next replay position, including after a triggered
+Stop after. The episode stays Finished until audio starts. The optional
+`seekAfterFinish` cursor flag defaults to false for older checkpoints. Without
+an explicit seek, ordinary replay still starts at zero.

@@ -1588,6 +1588,101 @@ class PlaybackTest : InstrumentationTestCase() {
     }
 
 
+    fun testAutoplayCannotTransferToAnotherOccurrenceDuringStartupScan() {
+        main { controller.close() }
+        val song = library.state.value.tracks.first().id
+        val queue = TrackQueue.fromTracks(listOf(song, song), song)
+        val store = PlaybackStore(context)
+        store.save(PlaybackCheckpoint(DemoSession(queue, 2f, false, 0), wasPlaying = true))
+        holdInitialScan()
+        createController()
+        runBlocking(Dispatchers.Main) {
+            val attempt = launch(start = CoroutineStart.UNDISPATCHED) { controller.startupAutoplay(true) }
+            assertTrue(attempt.isActive)
+            controller.step(1)
+            assertEquals(queue.entries.last().id, controller.queueState.value.currentId)
+            scanGate!!.countDown()
+            withTimeout(10000) { attempt.join() }
+            assertFalse(controller.playingState.value)
+            assertEquals(0, openedAudio)
+        }
+        await { store.load()?.let { !it.wasPlaying && it.session.queue.currentId == queue.entries.last().id } == true }
+    }
+
+    fun testAutoplayCancelledWhenNextChangesRestoredTrackBeforePolicyRuns() {
+        main { controller.close() }
+        val ids = library.state.value.tracks.map { it.id }
+        val queue = TrackQueue.fromTracks(ids, ids.first())
+        PlaybackStore(context).save(PlaybackCheckpoint(DemoSession(queue, 2f, false, 0), wasPlaying = true))
+        createController()
+        runBlocking(Dispatchers.Main) {
+            controller.step(1)
+            controller.startupAutoplay(true)
+            assertEquals(ids.last(), controller.queueState.value.current?.trackId)
+            assertFalse(controller.playingState.value)
+            assertEquals(0, openedAudio)
+        }
+    }
+
+    fun testFinishedPodcastTimestampSurvivesPausedRestartAndPlaysFromSeek() {
+        main { controller.close() }
+        context.getSharedPreferences("podcast-listening-v1", 0).edit().clear().commit()
+        createController(podcasts = true)
+        val id = library.state.value.tracks.first().id
+        main { controller.selectPodcastEpisode(listOf(id), id) {} }
+        await { controller.positionState.value > .2f }
+        main {
+            controller.podcastHistory!!.update(id) { it.addTimestamp(3) }
+            controller.step(1)
+        }
+        await { !controller.playingState.value && controller.podcastHistory!![id].status == PodcastStatus.Finished }
+        main {
+            controller.positionState.value = controller.podcastHistory!![id].timestamps.single().toFloat()
+            assertFalse(controller.playingState.value)
+            assertEquals(PodcastStatus.Finished, controller.podcastHistory!![id].status)
+        }
+        val store = PlaybackStore(context, podcasts = true)
+        await { store.load()?.let { it.seekAfterFinish && it.session.position == 3f && !it.wasPlaying } == true }
+        main { controller.close() }
+        createController(podcasts = true)
+        main {
+            assertFalse(controller.playingState.value)
+            controller.play()
+            assertEquals(3f, controller.positionState.value, .01f)
+        }
+        await { controller.positionState.value > 3.1f && controller.podcastHistory!![id].status == PodcastStatus.InProgress }
+        main { controller.step(1) }
+        await { !controller.playingState.value && controller.podcastHistory!![id].status == PodcastStatus.Finished }
+        main {
+            controller.play()
+            assertEquals(0f, controller.positionState.value, .01f)
+        }
+    }
+
+    fun testExplicitSeekAfterPodcastStopReplaysCurrentInsteadOfAdvancing() {
+        main { controller.close() }
+        context.getSharedPreferences("podcast-listening-v1", 0).edit().clear().commit()
+        createController(podcasts = true)
+        val ids = library.state.value.tracks.map { it.id }
+        main { controller.selectPodcastEpisode(ids, ids.first()) {} }
+        await { controller.positionState.value > .2f }
+        val current = controller.queueState.value.currentId
+        main {
+            controller.queueState.value = controller.queueState.value.copy(stopAfterId = current)
+            controller.step(1)
+        }
+        await { !controller.playingState.value && controller.queueState.value.resumeAfterStop }
+        main {
+            controller.positionState.value = 3f
+            assertFalse(controller.playingState.value)
+            controller.play()
+            assertEquals(current, controller.queueState.value.currentId)
+            assertEquals(3f, controller.positionState.value, .01f)
+        }
+        await { controller.positionState.value > 3.1f }
+        main { assertEquals(current, controller.queueState.value.currentId) }
+    }
+
     fun testPodcastAutoplayRequiresPreviouslyPlayingAndKeepsTheRestoredOccurrence() {
         main { controller.close() }
         val ids = library.state.value.tracks.map { it.id }

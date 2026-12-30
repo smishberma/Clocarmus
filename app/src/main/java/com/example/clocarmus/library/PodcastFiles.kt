@@ -10,7 +10,7 @@ internal fun externalStorageDescendant(root: String, document: String): Boolean 
         (root.endsWith(':') && document.startsWith(root))
 
 /** Document IDs are opaque except for the platform ExternalStorageProvider's documented paths. */
-internal class PodcastSubtree(tree: String?, private val observedLocations: Set<String>) {
+internal data class PodcastSubtree(private val tree: String?, private val observedLocations: Set<String>) {
     private val uri = tree?.let(Uri::parse)
     private val root = uri?.let { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
 

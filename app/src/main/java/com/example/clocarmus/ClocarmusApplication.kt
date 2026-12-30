@@ -131,17 +131,8 @@ class ClocarmusApplication : Application() {
         podcastMode = podcastDirectory != null && modePrefs.getBoolean("podcasts", false)
         processScope.launch {
             androidx.compose.runtime.snapshotFlow { podcastDirectory != null }.first { it }
-            var coverage = emptySet<String>()
-            var source: String? = null
             podcastLibrary.state.collect { snapshot ->
-                if (snapshot.summary.running) return@collect
-                val nextSource = podcastDirectory?.uri
-                val nextCoverage = nextSource?.let(podcastLibrary::podcastLocations).orEmpty()
-                if (source != nextSource || coverage != nextCoverage) {
-                    source = nextSource
-                    coverage = nextCoverage
-                    library.refreshPodcastSeparation()
-                }
+                if (snapshot.ready && !snapshot.summary.running) library.refreshPodcastSeparation()
             }
         }
         startup = StartupSession(CoroutineScope(SupervisorJob() + Dispatchers.IO), PlaylistLibrary()) {

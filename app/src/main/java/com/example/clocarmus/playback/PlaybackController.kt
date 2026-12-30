@@ -38,7 +38,8 @@ internal class PlaybackController(
     private val audio = app.getSystemService(AudioManager::class.java)
     val podcasts get() = podcastHistory != null
     private val store = PlaybackStore(app, podcasts = podcasts)
-    private var startupEligible = false
+    private var startupOccurrence: QueueOccurrence? = null
+    private val startupEligible get() = startupOccurrence != null && startupOccurrence == queue.current
     private var autoplayPolicyEvaluated = false
     private var autoplayAttempt = false
     private var startupCancelled = false
@@ -160,6 +161,7 @@ internal class PlaybackController(
     private var saveWarningShown = false
     private var newStart = true
     private var ended = false
+    private var seekAfterFinish = false
     private var focus = false
     private var ducked = false
     private var focusGeneration = 0
@@ -210,7 +212,9 @@ internal class PlaybackController(
 
     private val queueCommand = command(TrackQueue()) { old, next ->
         if (old.currentId != next.currentId || old.current?.trackId != next.current?.trackId) {
+            seekAfterFinish = false
             if (!restoring) {
+                cancelStartupAutoplay()
                 savePodcastPosition(old.current?.trackId)
                 if (podcasts) position = podcastHistory!![next.current?.trackId].resumePosition
             }
@@ -262,7 +266,16 @@ internal class PlaybackController(
     }
     val queueState = externalCommand(queueCommand)
     val playingState = externalCommand(playingCommand)
-    val positionState = externalCommand(positionCommand) { savePodcastPosition() }
+    val positionState = externalCommand(positionCommand) {
+        // An explicit seek chooses a replay point without changing listening status until audio starts.
+        if (podcastHistory?.get(queue.current?.trackId)?.status == PodcastStatus.Finished) {
+            seekAfterFinish = true
+            ended = false
+            if (queue.resumeAfterStop) queue = queue.copy(resumeAfterStop = false)
+            schedule()
+        }
+        savePodcastPosition()
+    }
     val repeatState = command(0) { _, _ -> invalidateShuffle() }
     private var queue by queueCommand
     private var playing by playingCommand
@@ -284,9 +297,6 @@ internal class PlaybackController(
                     ?.let { PlaybackCheckpoint(it) }
             } }
             podcastHistory?.let { it.initialize(withContext(Dispatchers.IO) { it.readFromDisk() }) }
-            startupEligible = saved.getOrNull()?.let {
-                it.wasPlaying && !it.ended && !it.session.queue.resumeAfterStop && !store.recovered
-            } == true && !startupCancelled
             restoredSession = saved.isFailure || saved.getOrNull() != null
             if (revision == initialRevision) {
                 restoring = true
@@ -294,6 +304,10 @@ internal class PlaybackController(
                     queue = it.session.queue; position = it.session.position
                     shuffleState.value = it.session.shuffle; repeatState.value = it.session.repeat
                     ended = it.ended
+                    seekAfterFinish = podcasts && it.seekAfterFinish
+                    if (it.wasPlaying && !ended && !queue.resumeAfterStop && !store.recovered && !startupCancelled) {
+                        startupOccurrence = queue.current
+                    }
                     shuffleBoundary = it.waitingForShuffle
                     remainderAdvancePending = it.waitingForRemainder
                     remainderAdvanceAutomatic = it.automaticRemainderAdvance
@@ -416,7 +430,8 @@ internal class PlaybackController(
 
     private fun checkpoint() {
         if (loaded && allowCheckpoint && !reporting) writes.trySend(PendingCheckpoint(writeGeneration.get(), PlaybackCheckpoint(DemoSession(queue, position, shuffleState.value, repeatState.value), ended, shuffleBoundary,
-            ShuffleSession(collection, retained, generatedOrder, lastAudible, orderingRequested, freshSelection, generatedRevision), remainderAdvancePending, remainderAdvanceAutomatic, audiblePlayback || startupEligible)))
+            ShuffleSession(collection, retained, generatedOrder, lastAudible, orderingRequested, freshSelection, generatedRevision), remainderAdvancePending, remainderAdvanceAutomatic,
+            wasPlaying = audiblePlayback || startupEligible, seekAfterFinish = seekAfterFinish)))
     }
 
     private fun applyFolderFilter(excluded: Set<String>) {
@@ -508,9 +523,7 @@ internal class PlaybackController(
         onSelected: () -> Unit = {}, prepare: (LibrarySnapshot, Boolean) -> SelectedQueue?
     ): Job {
         cancelPendingPlaybackRequest()
-        startupCancelled = true
-        startupEligible = false
-        autoplayAttempt = false
+        cancelStartupAutoplay()
         val originalOrder = forceOriginalOrder || podcasts
         val job = scope.launch {
             try {
@@ -918,6 +931,12 @@ internal class PlaybackController(
     private fun selectionPosition(id: String?): Float =
         podcastHistory?.get(id)?.resumePosition ?: 0f
 
+    private fun cancelStartupAutoplay() {
+        startupCancelled = true
+        startupOccurrence = null
+        autoplayAttempt = false
+    }
+
     suspend fun startupAutoplay(enabled: Boolean) {
         if (autoplayPolicyEvaluated) return
         autoplayPolicyEvaluated = true
@@ -929,7 +948,7 @@ internal class PlaybackController(
             }.first { it }
         }
         val eligible = enabled && startupEligible
-        startupEligible = false
+        startupOccurrence = null
         if (eligible && queue.current?.trackId?.let(available) == true) {
             autoplayAttempt = true
             startPlayback()
@@ -939,9 +958,15 @@ internal class PlaybackController(
 
     fun markPodcast(id: String, finished: Boolean) {
         val history = podcastHistory ?: return
-        if (!finished && queue.current?.trackId == id) {
-            pause()
-            position = 0f
+        if (queue.current?.trackId == id) {
+            if (seekAfterFinish) {
+                seekAfterFinish = false
+                checkpoint()
+            }
+            if (!finished) {
+                pause()
+                position = 0f
+            }
         }
         history.update(id) {
             it.copy(status = if (finished) PodcastStatus.Finished else PodcastStatus.Unplayed,
@@ -953,9 +978,7 @@ internal class PlaybackController(
         library.state.value.tracksById[id]?.durationSeconds?.toFloat() ?: 0f
 
     fun play() {
-        startupCancelled = true
-        startupEligible = false
-        autoplayAttempt = false
+        cancelStartupAutoplay()
         startPlayback()
     }
 
@@ -992,7 +1015,7 @@ internal class PlaybackController(
             } else queue = next
             position = selectionPosition(queue.current?.trackId)
         } else if (ended) { position = 0f; ended = false; releaseEngine() }
-        else if (podcastHistory?.get(queue.current?.trackId)?.status == PodcastStatus.Finished) {
+        else if (!seekAfterFinish && podcastHistory?.get(queue.current?.trackId)?.status == PodcastStatus.Finished) {
             position = 0f
         }
         else if (durationMs() > 0 && position * 1000 >= durationMs()) { playing = true; complete(); return }
@@ -1000,9 +1023,7 @@ internal class PlaybackController(
         schedule()
     }
     fun pause() {
-        startupCancelled = true
-        startupEligible = false
-        autoplayAttempt = false
+        cancelStartupAutoplay()
         cancelPendingPlaybackRequest()
         playAfterLoad = false
         allowPausedAdvance = false
@@ -1151,6 +1172,7 @@ internal class PlaybackController(
             engine.setVolume(if (ducked) .2f else 1f, if (ducked) .2f else 1f)
             engine.start()
             audiblePlayback = true
+            seekAfterFinish = false
             val resumingStartup = autoplayAttempt
             autoplayAttempt = false
             val audible = queue.current?.trackId
@@ -1168,6 +1190,7 @@ internal class PlaybackController(
         } catch (_: RuntimeException) { recover() }
     }
     private fun complete() {
+        seekAfterFinish = false
         allowPausedAdvance = false
         if (prepared) positionStateInternal(durationMs() / 1000f)
         podcastHistory?.update(queue.current?.trackId) { it.copy(status = PodcastStatus.Finished, position = position) }

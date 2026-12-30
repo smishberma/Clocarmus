@@ -80,10 +80,9 @@ internal class LocalLibrary(
 
     // Also include directories so music grants rooted inside opaque provider trees are recognized.
     @Volatile private var podcastCoverage: Pair<String, Set<String>>? = null
-    private fun musicRecords(records: List<LibraryRecord>): List<LibraryRecord> {
-        val subtree = podcastSubtree()
-        return if (subtree.configured) records.filterNot(subtree::contains) else records
-    }
+    // Captured under mutex before the first publish. Duplicate coverage notifications
+    // must not cancel an in-flight music scan or invalidate its playlist resolver.
+    private var activeSubtree = PodcastSubtree(null, emptySet())
 
     fun podcastLocations(source: String): Set<String> =
         podcastCoverage?.takeIf { it.first == source }?.second.orEmpty()
@@ -92,17 +91,22 @@ internal class LocalLibrary(
         if (key == "folders") refreshPodcastSeparation()
     }
 
-    fun refreshPodcastSeparation() {
-        scope.launch {
-            mutex.withLock {
-                generation++
-                scanJob?.cancel()
-                val current = mutable.value
-                if (current.ready) publish(current.records, current.playlists, current.version)
-            }
-            refresh(trigger = ScanTrigger.CONFIGURATION)
+    fun refreshPodcastSeparation(): Job = scope.launch {
+        mutex.withLock {
+            val current = mutable.value
+            if (!current.ready) return@launch // Startup reads the latest coverage under this lock.
+            val next = podcastSubtree()
+            if (next == activeSubtree) return@launch
+            activeSubtree = next
+            generation++
+            scanJob?.cancel()
+            playlistResolver = null
+            resolvedWith = null
+            publish(current.records, current.playlists, current.version)
         }
+        refresh(trigger = ScanTrigger.CONFIGURATION)
     }
+
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key in setOf("folders", "exclusions", "resetPending")) scope.launch {
             mutex.withLock {
@@ -132,6 +136,7 @@ internal class LocalLibrary(
             try {
                 beforeStartup()
                 mutex.withLock {
+                    activeSubtree = podcastSubtree()
                     mutableDiagnostics.value = diagnosticStore.load()
                     configuration = loadOnboarding(prefs)
                     folderFilter = readFolderFilter(configuration)
@@ -280,7 +285,7 @@ internal class LocalLibrary(
     private fun resolverFor(records: List<LibraryRecord>, sources: Set<String>): PlaylistResolver {
         val cached = playlistResolver
         if (cached != null && cached.matches(records, sources)) return cached
-        return PlaylistResolver(records, sources).also { playlistResolver = it }
+        return PlaylistResolver(records, sources, activeSubtree).also { playlistResolver = it }
     }
 
     private class PreparedEdit(val bytes: ByteArray, val playlist: IndexedPlaylist)
@@ -331,7 +336,7 @@ internal class LocalLibrary(
             }
             check(playlistFiles.hasWriteGrant(edit.source)) { "Write access to this library folder is required." }
             val resolver = mutex.withLock {
-                resolverFor(musicRecords(snapshot.records), config.folders.mapTo(hashSetOf()) { it.uri })
+                resolverFor(snapshot.records, config.folders.mapTo(hashSetOf()) { it.uri })
             }
             // Validation failures before provider access have no storage side effects.
             val addition = if (edit is PortablePlaylistEdit.Add) {
@@ -497,7 +502,7 @@ internal class LocalLibrary(
             playlistResolver = null
             resolvedWith = null
         }
-        val subtree = podcastSubtree()
+        val subtree = activeSubtree
         val activePodcastSource = configuration.folders.singleOrNull()?.uri
         val visibleRecords = if (!podcasts) records else records.map { record ->
             if (record.paths.none { it.source == activePodcastSource } && record.availability == Availability.AVAILABLE)
@@ -620,7 +625,7 @@ internal class LocalLibrary(
         suspend fun read(initial: ScanSummary): ScanSummary {
             mutex.withLock {
                 if (generation != startedGeneration) throw CancellationException("Scan superseded")
-                resolver = resolverFor(musicRecords(records), sources - failed)
+                resolver = resolverFor(records, sources - failed)
                 sameTracks = resolver === resolvedWith
                 verified.putAll(verifiedFiles)
             }
@@ -717,7 +722,7 @@ internal class LocalLibrary(
 
     private suspend fun beginScan(
         config: OnboardingState, configChanged: Boolean, summary: ScanSummary, timings: ScanTimings
-    ): Long = changeLibrary {
+    ): Pair<Long, PodcastSubtree> = changeLibrary {
         configuration = config
         val previousFilter = folderFilter
         folderFilter = readFolderFilter(config)
@@ -744,7 +749,7 @@ internal class LocalLibrary(
             publish(records, playlists, version, portable = retainedPortable)
         }
         mutable.value = mutable.value.copy(summary = summary)
-        generation
+        generation to activeSubtree
     }
 
     private suspend fun scan(wanted: Set<String>, triggers: Set<ScanTrigger>) = coroutineScope { scanPass(wanted, triggers, this) }
@@ -759,9 +764,8 @@ internal class LocalLibrary(
         var cancelled = false
         val config = loadOnboarding(prefs)
         val configChanged = configuration.folders != config.folders || configuration.exclusions != config.exclusions
-        val subtree = podcastSubtree()
         if (config.resetPending) return
-        val startedGeneration = beginScan(config, configChanged, summary, timings)
+        val (startedGeneration, subtree) = beginScan(config, configChanged, summary, timings)
         context.contentResolver.let { resolver -> observers.forEach { runCatching { resolver.unregisterContentObserver(it) } }; observers.clear() }
         config.folders.forEach { source ->
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {

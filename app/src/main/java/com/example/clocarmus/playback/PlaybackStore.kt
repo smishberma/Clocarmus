@@ -14,7 +14,7 @@ import java.util.BitSet
 internal data class PlaybackCheckpoint(
     val session: DemoSession, val ended: Boolean = false, val waitingForShuffle: Boolean = false,
     val shuffleSession: ShuffleSession? = null, val waitingForRemainder: Boolean = false, val automaticRemainderAdvance: Boolean = true,
-    val wasPlaying: Boolean = false
+    val wasPlaying: Boolean = false, val seekAfterFinish: Boolean = false
 )
 
 /** Immutable content-addressed structures plus atomically replaced, version-linked cursors. IO only. */
@@ -85,6 +85,7 @@ internal class PlaybackStore(context: Context, podcasts: Boolean = false, privat
             .put("consumed", flags(q.consumedIds)).put("replay", flags(q.replayIds))
             .put("audible", metadata?.lastAudible).put("pending", metadata?.pendingRemainder ?: false)
             .put("fresh", metadata?.freshSelection ?: false).put("historyRevision", metadata?.historyRevision ?: 0)
+        if (checkpoint.seekAfterFinish) cursor.put("seekAfterFinish", true)
         // Keep the previous validated generation, including its matching immutable structure.
         if (committed == null) committed = runCatching { read(file)?.takeIf { runCatching { decode(it) }.isSuccess } }.getOrNull()
         committed?.let { write(recovery, it) }
@@ -219,7 +220,8 @@ internal class PlaybackStore(context: Context, podcasts: Boolean = false, privat
         }
         return PlaybackCheckpoint(DemoSession(TrackQueue(entries, current, marker("stop"), scheduled,
             cursor.getBoolean("continuation"), original, ids("consumed"), ids("replay")), position,
-            cursor.getBoolean("shuffle"), repeat), cursor.optBoolean("ended"), cursor.optBoolean("shuffleBoundary"), metadata, cursor.optBoolean("remainderBoundary"), cursor.optBoolean("automaticAdvance", true), cursor.optBoolean("wasPlaying"))
+            cursor.getBoolean("shuffle"), repeat), cursor.optBoolean("ended"), cursor.optBoolean("shuffleBoundary"), metadata, cursor.optBoolean("remainderBoundary"), cursor.optBoolean("automaticAdvance", true), cursor.optBoolean("wasPlaying"),
+            cursor.optBoolean("seekAfterFinish", false))
     }
 
     private fun encodeCollection(c: ShuffleCollection) = JSONObject().put("kind", c.kind).put("token", c.token)
