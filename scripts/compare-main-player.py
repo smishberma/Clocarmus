@@ -30,7 +30,7 @@ settings_references = {
 podcast_references = (
     "podcast-mode-main-screen", "podcast-mode-menu-screen", "podcast-mode-onboarding",
     "podcast-mode-exit-prompt", "podcast-mode-podcast-browser", "podcast-mode-podcast-browser-empty",
-    "podcast-mode-timestamp-panel", "podcast-mode-timestamp-panel-empty",
+    "podcast-mode-timestamp-panel", "podcast-mode-timestamp-panel-empty", "podcast-mode-shortcuts",
 )
 
 parser = argparse.ArgumentParser(description=__doc__)

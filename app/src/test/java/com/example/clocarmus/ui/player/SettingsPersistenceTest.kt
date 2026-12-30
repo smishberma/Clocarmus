@@ -66,6 +66,22 @@ class SettingsPersistenceTest {
         assertEquals(existing, loadPlayerSettings(prefs))
     }
 
+    @Test fun inactivityDimmingDefaultsOffAndPersistsIndependentlyOfButtonFading() {
+        val prefs = preferences(true, mutableListOf(), mutableMapOf("disableFade" to true))
+        val existing = loadPlayerSettings(prefs)
+        assertFalse(PlayerSettings().inactivityScreenDimming)
+        assertFalse(existing.inactivityScreenDimming)
+        assertTrue(existing.disableFade)
+
+        for (dimming in listOf(true, false)) {
+            for (disableFade in listOf(true, false)) {
+                val settings = existing.copy(inactivityScreenDimming = dimming, disableFade = disableFade)
+                savePlayerSettings(prefs, settings)
+                assertEquals(settings, loadPlayerSettings(prefs))
+            }
+        }
+    }
+
     @Test fun legacyClocksRemainDigitalAndRoundTripThroughAnalogSelection() {
         for (style in ClockStyle.entries) {
             val prefs = preferences(true, mutableListOf(),

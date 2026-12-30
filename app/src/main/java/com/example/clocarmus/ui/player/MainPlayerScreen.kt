@@ -26,7 +26,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.AlertDialog
+import com.example.clocarmus.ui.LocalInactivityDimming
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -203,11 +204,15 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             }
         }
     }
-    settingsError?.let { message -> androidx.compose.material3.AlertDialog(
+    settingsError?.let { message -> AlertDialog(
         onDismissRequest = { settingsError = null }, title = { androidx.compose.material3.Text("Could not save settings") },
         text = { androidx.compose.material3.Text(message) },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { settingsError = null }) { androidx.compose.material3.Text("OK") } }) }
-    SideEffect { (context as? com.example.clocarmus.MainActivity)?.setStatusBarVisible(settings.statusBar) }
+    val dimming = LocalInactivityDimming.current
+    SideEffect {
+        activity?.setStatusBarVisible(settings.statusBar)
+        dimming?.setEnabled(!referencePreview && settings.inactivityScreenDimming)
+    }
     val settingsFolderTree = if (fixture) remember(settings.sources, settings.exclusions) { settings.folderTree(demoFolderTree) } else librarySnapshot.folders
     val playlistPreferences = remember { context.getSharedPreferences("demo-playlists", Context.MODE_PRIVATE) }
     var previewPlaylistLibrary by remember { mutableStateOf(if (collectionsPreview != null) collectionsFixture(collectionsPreview) else if (playlistsPreview != null) playlistFixture(playlistsPreview) else initialPlaylists ?: loadPlaylists(playlistPreferences)) }
@@ -395,7 +400,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
         }
     }
     if (!fixture) playback!!.warning?.let { message ->
-        androidx.compose.material3.AlertDialog(onDismissRequest = playback::dismissWarning,
+        AlertDialog(onDismissRequest = playback::dismissWarning,
             text = { androidx.compose.material3.Text(message) },
             confirmButton = { androidx.compose.material3.TextButton(onClick = playback::dismissWarning) { androidx.compose.material3.Text("OK") } })
     }
@@ -464,7 +469,9 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     LaunchedEffect(trackScroll, browsingReturn) {
         snapshotFlow { trackScroll.firstVisibleItemIndex to trackScroll.firstVisibleItemScrollOffset }.collect { browsingReturn.interaction() }
     }
+    val settingsShortcut = remember { SettingsShortcut(settingsPreview == "settings-shortcut") }
     val returnToPlayer: () -> Unit = {
+        settingsShortcut.open = false
         browsingReturn.cancel()
         drawerOpen = false
         collectionNaming = false
@@ -520,6 +527,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
     val goBack: () -> Unit = {
         browsingReturn.interaction()
         when {
+            podcasts && settingsShortcut.open -> settingsShortcut.open = false
             filterOpen -> leaveFilter(false)
             queueOpen -> { queueOpen = false; menuOpen = false; browsingReturn.cancel() }
             browserStack.isNotEmpty() -> browserStack = ArrayList(browserStack.dropLast(1))
@@ -621,7 +629,6 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
             owner.consumePodcastBrowserRequest()
         }
     }
-    val settingsShortcut = remember { SettingsShortcut(settingsPreview == "settings-shortcut") }
     var appearanceDropdown by remember { mutableStateOf<AppearanceDropdown?>(null) }
     val appearanceDropdownHost = remember { { next: AppearanceDropdown? -> appearanceDropdown = next } }
     val browserTracks = if (fixture) demoBrowserTracks else playlistTracks
@@ -808,7 +815,7 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         emptyMessage = if (!fixture && librarySnapshot.summary.running) "Scanning music…" else if (!fixture && sortedResults?.tracks.orEmpty().isEmpty() && !appliedFilter.enabled) "Add music folders in Settings" else "No matching tracks")
                                 }
                                 if (displayed.root == PlayerPaneRoot.MENU) {
-                                    if (podcasts) PodcastModeMenu(grid, podcastPillCenterY, goBack,
+                                    if (podcasts) PodcastModeMenu(grid, podcastPillCenterY, settingsShortcut, goBack,
                                         onPlaylists = { navigate(BrowserDestination("playlist-list")) },
                                         onExit = { owner.switchPodcastMode(false) })
                                     else MenuPane(grid, menuPage, { menuPage = it }, onBack = { browsingReturn.cancel(); menuOpen = false }, onDestination = {

@@ -27,6 +27,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.example.clocarmus.ui.startup.SplashScreen
 import com.example.clocarmus.ui.startup.WelcomeFlow
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.lifecycleScope
+import com.example.clocarmus.ui.InactivityDimming
+import com.example.clocarmus.ui.LocalInactivityDimming
+import com.example.clocarmus.ui.inactivityOverlay
+import kotlinx.coroutines.launch
 import com.example.clocarmus.ui.player.MainPlayerScreen
 import com.example.clocarmus.ui.theme.ClocarmusTheme
 
@@ -48,6 +53,9 @@ class MainActivity : ComponentActivity() {
         if (::launcher.isInitialized) launcher.reconcile()
     }
 
+    private val inactivityDimming = InactivityDimming()
+    private lateinit var detachDimmingWindow: () -> Unit
+
     private var startupFullscreen = true
     private var statusBarVisible = false
     private var platformLaunchReleased by mutableStateOf(Build.VERSION.SDK_INT < 31)
@@ -64,6 +72,8 @@ class MainActivity : ComponentActivity() {
         launcher = LauncherController(this) { homeSelection.launch(it) }
         if (savedInstanceState == null && (intent.hasCategory(Intent.CATEGORY_HOME) || intent.getBooleanExtra("home_activation", false))) homeActivation++
         val owner = application as ClocarmusApplication
+        detachDimmingWindow = inactivityDimming.attach(window)
+        lifecycleScope.launch { owner.mediaButtonInput.collect { inactivityDimming.reset() } }
         val startup = owner.startup
         val freshStartup = startup.claimBranding()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -73,7 +83,7 @@ class MainActivity : ComponentActivity() {
         val referencePreview = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
             intent.getBooleanExtra("reference_preview", false)
         setContent {
-            ClocarmusTheme {
+            WithInactivityDimming {
                 val staticSplash = referencePreview && intent.getBooleanExtra("splash_preview", false)
                 val ready by startup.ready.collectAsState()
                 val welcomePreview = if (referencePreview) intent.getStringExtra("welcome_preview")?.takeIf {
@@ -99,7 +109,7 @@ class MainActivity : ComponentActivity() {
                     if (startupPlayerReady) owner.applyStartupPlaybackPolicy(!setupComplete &&
                         !intent.hasCategory(Intent.CATEGORY_HOME) && !intent.getBooleanExtra("home_activation", false))
                 }
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().inactivityOverlay(inactivityDimming).background(Color.Black)) {
                     key(podcasts) {
                         if (!staticSplash && !showWelcome && (ready != null || referencePreview)) MainPlayerScreen(referencePreview,
                             menuPreview = referencePreview && intent.getBooleanExtra("menu_preview", false),
@@ -164,6 +174,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun WithInactivityDimming(content: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalInactivityDimming provides inactivityDimming) {
+            ClocarmusTheme(content = content)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -172,9 +189,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        inactivityDimming.setResumed(true)
         hideSystemBars()
         volumeControlStream = AudioManager.STREAM_MUSIC
         if (::launcher.isInitialized) launcher.reconcile()
+    }
+
+    override fun onPause() {
+        inactivityDimming.setResumed(false)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        detachDimmingWindow()
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

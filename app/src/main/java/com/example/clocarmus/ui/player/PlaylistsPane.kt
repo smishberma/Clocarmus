@@ -1,5 +1,6 @@
 package com.example.clocarmus.ui.player
 
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import com.example.clocarmus.playback.shuffle.ShuffleCollection
 import com.example.clocarmus.library.IndexedPlaylist
 import com.example.clocarmus.library.PortablePlaylistEdit

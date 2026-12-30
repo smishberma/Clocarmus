@@ -20,7 +20,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -230,7 +230,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
         if (shownPage == "Settings") {
             if (shortcut.open) {
                 SettingsAction("Rescan now", s, grid.place(50f, 270f, 900f, 122f)
-                    .onGloballyPositioned { shortcut.rescanBounds = it.boundsInRoot() },
+                    .onGloballyPositioned { shortcut.actionBounds = it.boundsInRoot() },
                     icon = R.drawable.settings_rescan_now_icon, backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) {
                     shortcut.open = false
                     rescan()
@@ -280,6 +280,10 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     toggle("Hide 'Year' from main-player screen", settings.hidePlayerYear) { onChange(settings.copy(hidePlayerYear = it)) }
                     gap(12f)
                     toggle("Disable buttons fade out in main player", settings.disableFade) { onChange(settings.copy(disableFade = it)) }
+                    gap(12f)
+                    toggle("Enable inactivity screen dimming", settings.inactivityScreenDimming) {
+                        onChange(settings.copy(inactivityScreenDimming = it))
+                    }
                     gap(48f)
                     Spacer(Modifier.fillMaxWidth().padding(horizontal = (27f * s).dp).height((3f * s).dp)
                         .background(Color.Gray))

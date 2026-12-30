@@ -16,6 +16,24 @@ The current project is a minimal Compose shell using package/application ID `com
 
 ## 2. Agreed interface and journeys
 
+### Inactivity Screen Dimming
+
+Agreed 2026-12-30 · Implemented.
+
+- In Settings → Screen, place **Enable inactivity screen dimming** directly below **Disable buttons fade out in main player**. Default it to off for new and existing installations and persist the choice across restarts. The two preferences operate independently.
+- After two minutes of inactivity, fade a black overlay from transparent to 70% opacity over one second. Cover both panes, including the clock, across music and Podcast Mode, browsers, Settings, the app drawer and in-app popups. Playback continues normally.
+- The first touch anywhere during the fade or while dimmed immediately removes the overlay. Consume that entire gesture through release or cancellation so it cannot activate a control, seek, change volume, scroll or dismiss a popup. The next gesture works normally.
+- Restart the full two-minute interval after touch interactions, including wake gestures, swipes and drags. Defer dimming while a touch is held. Physical media-button input restores brightness and restarts the timer while performing its normal action. Clock updates, playback progress and automatic track changes do not reset the timer.
+- Verify that the first tap over Pause restores brightness while playback continues, the second tap pauses, and a drag beginning on a dimmed slider leaves its value intact. Check that dimming returns after another two minutes of inactivity.
+
+On API 23, live playback passed the two-minute dim and re-dim checks. The
+wake tap preserved playback, the next tap paused, and a wake drag preserved
+volume. Focused window and gesture tests ran on API 23 and API 29. On API 29,
+the setting survived a restart, and an injected media Pause key woke the
+dimmed Settings screen and paused playback. Captures and test logs are in
+`build/validation/inactivity-dimming/`. Physical head-unit validation remains
+pending.
+
 ### Podcast Mode
 
 Agreed 2026-12-29 · Implemented. Provide a dedicated offline player for locally downloaded podcast audio. Use the [Podcast Mode mockups](design/screens/podcast-mode/) and [supplied SVG assets](design/assets/podcast-mode/).
@@ -24,6 +42,7 @@ Agreed 2026-12-29 · Implemented. Provide a dedicated offline player for locally
 
 - Add **Podcasts** beside Folders and Filter on the second [Menu page](design/screens/podcast-mode/podcast-mode-menu-screen.png). On first entry show [onboarding](design/screens/podcast-mode/podcast-mode-onboarding.png). **Select directory** opens Android’s folder picker. Scan one selected directory recursively, then open the Podcast Browser on **All** so the user can choose the first episode.
 - Add **Podcast directory** under Settings → Library → Manage with actions to change the directory and rescan. Refresh automatically on app startup, Podcast Mode entry and storage reconnection.
+- The [Podcast Mode menu shortcuts](design/screens/podcast-mode/podcast-mode-shortcuts.png) provide direct **Rescan now** and **Change podcasts directory** actions for the podcast folder. Back or tapping outside restores the main Podcast Mode menu.
 - Keep podcast files out of the music library, including search, counts and playback collections. Automatically exclude the podcast subtree from overlapping music sources, including files previously indexed as music. Apply separation regardless of which folder was configured first. Preserve the files on disk.
 - If the directory becomes unavailable, show an unavailable message and retain the session, progress, timestamps, playlists and queue. Reconcile on reconnection. Keep listening history and timestamps associated with their original files across directory changes so selecting an earlier directory restores them.
 

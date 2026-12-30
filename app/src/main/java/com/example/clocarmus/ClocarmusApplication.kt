@@ -25,7 +25,9 @@ import com.example.clocarmus.ui.startup.StartupSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -57,6 +59,13 @@ class ClocarmusApplication : Application() {
     private var playbackHost: PlaybackHost? = null
     private var startupAttempt: Job? = null
     private var startupPolicyClaimed = false
+
+    private val _mediaButtonInput = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val mediaButtonInput = _mediaButtonInput.asSharedFlow()
+
+    internal fun onMediaButtonInput() {
+        _mediaButtonInput.tryEmit(Unit)
+    }
 
     internal val activePlayback get() = if (podcastMode) podcastPlayback else playback
 

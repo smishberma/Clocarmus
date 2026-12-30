@@ -6,6 +6,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.*
+import android.view.KeyEvent
 import com.example.clocarmus.ClocarmusApplication
 import com.example.clocarmus.MainActivity
 import com.example.clocarmus.R
@@ -29,6 +30,13 @@ class PlaybackService : Service(), PlaybackHost {
             setSessionActivity(PendingIntent.getActivity(this@PlaybackService, 0,
                 Intent(this@PlaybackService, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             setCallback(object : MediaSession.Callback() {
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    @Suppress("DEPRECATION")
+                    val key = mediaButtonIntent.getParcelableExtra<Parcelable>(Intent.EXTRA_KEY_EVENT) as? KeyEvent
+                    if (key?.action == KeyEvent.ACTION_DOWN) owner.onMediaButtonInput()
+                    return super.onMediaButtonEvent(mediaButtonIntent)
+                }
+
                 override fun onPlay() = this@PlaybackService.controller.play()
                 override fun onPause() = this@PlaybackService.controller.pause()
                 override fun onStop() = this@PlaybackService.controller.pause()

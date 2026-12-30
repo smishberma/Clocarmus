@@ -1,7 +1,7 @@
 package com.example.clocarmus.ui.startup
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*

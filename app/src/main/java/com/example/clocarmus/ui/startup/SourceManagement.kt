@@ -1,5 +1,6 @@
 package com.example.clocarmus.ui.startup
 
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract

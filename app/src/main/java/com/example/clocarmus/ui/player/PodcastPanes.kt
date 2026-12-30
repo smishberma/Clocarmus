@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -30,11 +30,15 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.clocarmus.R
+import com.example.clocarmus.ClocarmusApplication
 import com.example.clocarmus.library.LibraryRecord
 import com.example.clocarmus.playback.PodcastHistory
 import com.example.clocarmus.playback.PodcastStatus
@@ -61,12 +65,40 @@ internal fun PodcastOnboarding(grid: PlayerGrid, onClose: () -> Unit, onChoose: 
 }
 
 @Composable
-internal fun PodcastModeMenu(grid: PlayerGrid, pillCenterY: Float, onClose: () -> Unit, onPlaylists: () -> Unit, onExit: () -> Unit) {
+internal fun PodcastModeMenu(
+    grid: PlayerGrid, pillCenterY: Float, shortcut: SettingsShortcut,
+    onClose: () -> Unit, onPlaylists: () -> Unit, onExit: () -> Unit
+) {
     PlayerBackButton(grid, onClose)
     PodcastPill(grid, pillCenterY)
-    PodcastMenuAction(grid, "Playlists", "PLAYLISTS", R.drawable.menu_playlists, 322f, onPlaylists)
-    PodcastMenuAction(grid, "Exit Podcast Mode", "EXIT\nPODCAST MODE", R.drawable.podcast_exit_icon, 653f, onExit,
-        labelOffset = 31f)
+    SettingsShortcutButton(grid, shortcut)
+    val owner = LocalContext.current.applicationContext as ClocarmusApplication
+    val changeDirectory = rememberPodcastDirectoryPicker {}
+    if (shortcut.open) {
+        val actionHeight = 108f
+        val actionGap = 18f
+        Column(
+            grid.place(47f, 277f, 864f, 2 * actionHeight + actionGap)
+                .onGloballyPositioned { shortcut.actionBounds = it.boundsInRoot() },
+            verticalArrangement = Arrangement.spacedBy((actionGap * grid.scale).dp)
+        ) {
+            SettingsAction("Rescan now", grid.scale, icon = R.drawable.settings_rescan_now_icon,
+                height = actionHeight, enabled = owner.podcastDirectory != null,
+                backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) {
+                shortcut.open = false
+                owner.podcastLibrary.refresh()
+            }
+            SettingsAction("Change podcasts directory", grid.scale, icon = R.drawable.folder_folder_icon,
+                height = actionHeight, backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) {
+                shortcut.open = false
+                changeDirectory()
+            }
+        }
+    } else {
+        PodcastMenuAction(grid, "Playlists", "PLAYLISTS", R.drawable.menu_playlists, 342f, onPlaylists)
+        PodcastMenuAction(grid, "Exit Podcast Mode", "EXIT\nPODCAST MODE", R.drawable.podcast_exit_icon, 673f, onExit,
+            labelOffset = 31f)
+    }
 }
 
 @Composable

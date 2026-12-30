@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.example.clocarmus.ui.LocalInactivityDimming
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -67,6 +68,11 @@ internal class MainPlayerInactivity(private val scope: CoroutineScope) {
 internal fun rememberMainPlayerInactivity(enabled: Boolean, pointers: SliderPointers): MainPlayerInactivity {
     val scope = rememberCoroutineScope()
     val inactivity = remember(scope) { MainPlayerInactivity(scope) }
+    val dimming = LocalInactivityDimming.current
+    DisposableEffect(dimming, inactivity) {
+        dimming?.onWakeTouch = inactivity::touch
+        onDispose { dimming?.onWakeTouch = null }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, enabled, inactivity, pointers) {
         // Observe lifecycle events directly so suspension also happens when no UI frames are drawn.
