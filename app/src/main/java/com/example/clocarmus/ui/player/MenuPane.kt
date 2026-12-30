@@ -73,6 +73,8 @@ internal fun MenuPane(grid: PlayerGrid, page: Int, onPage: (Int) -> Unit, onBack
                     pageGrid, 171f, 20f, 183f, onDestination)
                 MenuCategory("Filter", "FILTER", R.drawable.folder_filter_filter_icon, R.drawable.folder_filter_filter_icon,
                     pageGrid, 508f, 20f, 183f, onDestination, pressedTint = PlaybackControlPressedColor)
+                MenuCategory("Podcasts", "PODCASTS", R.drawable.podcast_icon, R.drawable.podcast_icon,
+                    pageGrid, 856f, 20f, 183f, onDestination, pressedTint = PlaybackControlPressedColor)
             }
         }
     }

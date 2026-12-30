@@ -8,7 +8,7 @@ import com.example.clocarmus.ui.player.PlaylistLibrary
 import java.io.*
 
 /** Accessed on the repository's IO dispatcher, under its mutex. Schema changes require migration. */
-internal class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "local-library.db", null, 3) {
+internal class LibraryDatabase(context: Context, name: String = "local-library.db") : SQLiteOpenHelper(context, name, null, 3) {
     private var savedPlaylists: PlaylistLibrary? = null
     private var savedDirectories: Map<String, LibraryDirectory>? = null
     override fun onCreate(db: SQLiteDatabase) {

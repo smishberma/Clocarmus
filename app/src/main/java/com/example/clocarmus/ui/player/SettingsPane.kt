@@ -20,7 +20,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -110,6 +110,24 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
     val sources = rememberSourceManagement(OnboardingState(), preview != null)
     SourceManagementError(sources)
     val repository = remember(context) { (context.applicationContext as ClocarmusApplication).library }
+    val owner = context.applicationContext as ClocarmusApplication
+    val selectPodcastDirectory = rememberPodcastDirectoryPicker {}
+    if (prompt == "podcast-directory") {
+        val directory = owner.podcastDirectory
+        val snapshot = if (directory != null) owner.podcastLibrary.state.collectAsState().value else null
+        AlertDialog(onDismissRequest = { prompt = null }, title = { Text("Podcast directory") },
+            text = { Column {
+                Text(directory?.name ?: "No podcast directory selected")
+                when {
+                    snapshot?.summary?.running == true -> Text("Scanning podcasts…")
+                    snapshot?.summary?.incomplete == true -> Text("Podcast directory unavailable or partially scanned")
+                }
+                TextButton(onClick = selectPodcastDirectory) {
+                    Text(if (directory == null) "Select directory" else "Change directory")
+                }
+                TextButton(enabled = directory != null, onClick = { owner.podcastLibrary.refresh() }) { Text("Rescan") }
+            } }, confirmButton = { TextButton(onClick = { prompt = null }) { Text("Close") } })
+    }
     fun rescan(source: String? = null) {
         if (preview == null) {
             repository.refresh(source)
@@ -212,7 +230,7 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
         if (shownPage == "Settings") {
             if (shortcut.open) {
                 SettingsAction("Rescan now", s, grid.place(50f, 270f, 900f, 122f)
-                    .onGloballyPositioned { shortcut.rescanBounds = it.boundsInRoot() },
+                    .onGloballyPositioned { shortcut.actionBounds = it.boundsInRoot() },
                     icon = R.drawable.settings_rescan_now_icon, backgroundAlpha = SETTINGS_BUTTON_BACKGROUND_ALPHA) {
                     shortcut.open = false
                     rescan()
@@ -243,6 +261,9 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                         SettingsAction("Manage folders", s, icon = R.drawable.folder_folder_icon, navigates = true) {
                             page = "Manage folders"
                         }
+                        SettingsAction("Podcast directory", s, icon = R.drawable.podcast_icon, navigates = true) {
+                            if (preview == null) prompt = "podcast-directory"
+                        }
                     }
                     "Theme" -> themeDestinations.forEach { (destination, icon) ->
                         SettingsAction(destination, s, icon = icon, navigates = true) { page = destination }
@@ -259,6 +280,10 @@ internal fun SettingsPane(grid: PlayerGrid, settings: PlayerSettings, onChange: 
                     toggle("Hide 'Year' from main-player screen", settings.hidePlayerYear) { onChange(settings.copy(hidePlayerYear = it)) }
                     gap(12f)
                     toggle("Disable buttons fade out in main player", settings.disableFade) { onChange(settings.copy(disableFade = it)) }
+                    gap(12f)
+                    toggle("Enable inactivity screen dimming", settings.inactivityScreenDimming) {
+                        onChange(settings.copy(inactivityScreenDimming = it))
+                    }
                     gap(48f)
                     Spacer(Modifier.fillMaxWidth().padding(horizontal = (27f * s).dp).height((3f * s).dp)
                         .background(Color.Gray))

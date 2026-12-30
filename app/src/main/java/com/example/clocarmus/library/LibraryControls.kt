@@ -1,5 +1,6 @@
 package com.example.clocarmus.library
 
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,7 +25,7 @@ internal fun LibraryScanDialog(onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(if (summary.running) "Scanning music…" else "Library scan") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("${snapshot.records.size} tracks indexed\n${summary.added} added · ${summary.updated} updated\n${summary.missing} confirmed missing · ${summary.failures.size} failures")
+            Text("${snapshot.indexedTrackCount} tracks indexed\n${summary.added} added · ${summary.updated} updated\n${summary.missing} confirmed missing · ${summary.failures.size} failures")
             if (summary.elapsedMillis > 0) Text("Elapsed: ${String.format(java.util.Locale.getDefault(), "%.1f", summary.elapsedMillis / 1000.0)} seconds")
             if (summary.incomplete) Text("Scan incomplete or cancelled. Unvisited files are kept.")
             summary.failures.forEach { Text(it) }
@@ -40,7 +41,7 @@ internal fun LibraryScanDialog(onDismiss: () -> Unit) {
                 copied = true
             }) { Text(if (copied) "Diagnostics copied" else "Copy scan diagnostics") }
             if (summary.running) TextButton(onClick = { repository.cancel() }) { Text("Cancel scan") }
-            val eligible = snapshot.records.filter { it.availability == Availability.MISSING }.map { it.id }.toSet()
+            val eligible = snapshot.records.filter { it.availability == Availability.MISSING && it.id !in snapshot.podcastExcludedIds }.map { it.id }.toSet()
             TextButton(enabled = eligible.isNotEmpty() && !summary.running, onClick = { cleanup = eligible }) { Text("Remove unavailable tracks (${eligible.size})") }
         } },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })

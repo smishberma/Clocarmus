@@ -28,10 +28,13 @@ private const val SCAN_PUBLISH_INTERVAL_MS = 250L
  */
 internal class LocalLibrary(
     private val context: Context, private val documents: DocumentAccess = AndroidDocumentAccess(context),
-    private val playlistFiles: PortablePlaylistAccess = PortablePlaylistFiles(context)
+    private val playlistFiles: PortablePlaylistAccess = PortablePlaylistFiles(context),
+    private val podcasts: Boolean = false,
+    private val podcastLocations: (String) -> Set<String> = { emptySet() },
+    private val beforeStartup: suspend () -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val db = LibraryDatabase(context)
+    private val db = LibraryDatabase(context, if (podcasts) "podcast-library.db" else "local-library.db")
     // Take fileMutex before mutex when both are needed. A file edit serializes
     // with changes to its track inputs, but never holds mutex across provider I/O.
     private val fileMutex = Mutex()
@@ -55,7 +58,7 @@ internal class LocalLibrary(
     private var folderFilter = FolderFilter()
     private val mutable = MutableStateFlow(LibrarySnapshot())
     val state = mutable.asStateFlow()
-    private val diagnosticStore = ScanDiagnosticStore(context.getSharedPreferences("library-scan-diagnostics", 0))
+    private val diagnosticStore = ScanDiagnosticStore(context.getSharedPreferences(if (podcasts) "podcast-library-scan-diagnostics" else "library-scan-diagnostics", 0))
     private val mutableDiagnostics = MutableStateFlow(ScanDiagnosticHistory())
     val diagnostics = mutableDiagnostics.asStateFlow()
     // Retain the first terminal snapshot per configuration, even if later refreshes finish
@@ -66,9 +69,44 @@ internal class LocalLibrary(
     private val mutableSourceConfiguration = MutableStateFlow<OnboardingState?>(null)
     val sourceConfiguration = mutableSourceConfiguration.asStateFlow()
     private val observers = mutableListOf<ContentObserver>()
-    private val metadataPrefs = context.getSharedPreferences("library-metadata", 0)
+    private val metadataPrefs = context.getSharedPreferences(if (podcasts) "podcast-library-metadata" else "library-metadata", 0)
     private val metadataRefreshIds = mutableSetOf<String>()
-    private val prefs = context.getSharedPreferences("onboarding", 0)
+    private val podcastPrefs = context.getSharedPreferences(PODCAST_DIRECTORY_PREFS, 0)
+    private val prefs = if (podcasts) podcastPrefs else context.getSharedPreferences("onboarding", 0)
+    private fun podcastSubtree(): PodcastSubtree {
+        val source = if (podcasts) null else loadOnboarding(podcastPrefs).folders.singleOrNull()?.uri
+        return PodcastSubtree(source, source?.let(podcastLocations).orEmpty())
+    }
+
+    // Also include directories so music grants rooted inside opaque provider trees are recognized.
+    @Volatile private var podcastCoverage: Pair<String, Set<String>>? = null
+    // Captured under mutex before the first publish. Duplicate coverage notifications
+    // must not cancel an in-flight music scan or invalidate its playlist resolver.
+    private var activeSubtree = PodcastSubtree(null, emptySet())
+
+    fun podcastLocations(source: String): Set<String> =
+        podcastCoverage?.takeIf { it.first == source }?.second.orEmpty()
+
+    private val podcastPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "folders") refreshPodcastSeparation()
+    }
+
+    fun refreshPodcastSeparation(): Job = scope.launch {
+        mutex.withLock {
+            val current = mutable.value
+            if (!current.ready) return@launch // Startup reads the latest coverage under this lock.
+            val next = podcastSubtree()
+            if (next == activeSubtree) return@launch
+            activeSubtree = next
+            generation++
+            scanJob?.cancel()
+            playlistResolver = null
+            resolvedWith = null
+            publish(current.records, current.playlists, current.version)
+        }
+        refresh(trigger = ScanTrigger.CONFIGURATION)
+    }
+
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key in setOf("folders", "exclusions", "resetPending")) scope.launch {
             mutex.withLock {
@@ -88,6 +126,7 @@ internal class LocalLibrary(
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
+        if (!podcasts) podcastPrefs.registerOnSharedPreferenceChangeListener(podcastPreferenceListener)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_MEDIA_MOUNTED); addAction(Intent.ACTION_MEDIA_UNMOUNTED)
             addAction(Intent.ACTION_MEDIA_EJECT); addAction(Intent.ACTION_MEDIA_REMOVED); addDataScheme("file")
@@ -95,7 +134,9 @@ internal class LocalLibrary(
         context.registerReceiver(storageReceiver, filter)
         scope.launch {
             try {
+                beforeStartup()
                 mutex.withLock {
+                    activeSubtree = podcastSubtree()
                     mutableDiagnostics.value = diagnosticStore.load()
                     configuration = loadOnboarding(prefs)
                     folderFilter = readFolderFilter(configuration)
@@ -106,13 +147,13 @@ internal class LocalLibrary(
                         metadataRefreshIds.addAll(records.map { it.id })
                         if (metadataRefreshIds.isEmpty()) metadataPrefs.edit().putInt("readerVersion", METADATA_READER_VERSION).commit()
                     }
-                    val playlists = db.playlists() ?: loadPlaylists(context.getSharedPreferences("demo-playlists", 0))
+                    val playlists = db.playlists() ?: if (podcasts) PlaylistLibrary() else loadPlaylists(context.getSharedPreferences("demo-playlists", 0))
                         .withoutMusic() // Preserve custom names; demo IDs never become real identities.
                     // Playback can restore from tracks while the smaller membership
                     // indexes load. Edits and reset still wait for this entire lock.
                     publish(records, playlists, db.version(), ready = true)
                     val portable = db.portablePlaylists()
-                    if (portable.isNotEmpty()) mutable.value = mutable.value.copy(portablePlaylists = portable)
+                    if (portable.isNotEmpty() && !podcasts) publish(records, playlists, db.version(), portable = portable)
                 }
                 refresh(trigger = ScanTrigger.STARTUP)
                 for (signal in requests) {
@@ -168,6 +209,7 @@ internal class LocalLibrary(
         scope.coroutineContext[Job]?.cancelAndJoin()
         changeLibrary {
             prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+            if (!podcasts) podcastPrefs.unregisterOnSharedPreferenceChangeListener(podcastPreferenceListener)
             context.unregisterReceiver(storageReceiver)
             observers.forEach { runCatching { context.contentResolver.unregisterContentObserver(it) } }
             db.close()
@@ -243,7 +285,7 @@ internal class LocalLibrary(
     private fun resolverFor(records: List<LibraryRecord>, sources: Set<String>): PlaylistResolver {
         val cached = playlistResolver
         if (cached != null && cached.matches(records, sources)) return cached
-        return PlaylistResolver(records, sources).also { playlistResolver = it }
+        return PlaylistResolver(records, sources, activeSubtree).also { playlistResolver = it }
     }
 
     private class PreparedEdit(val bytes: ByteArray, val playlist: IndexedPlaylist)
@@ -460,10 +502,31 @@ internal class LocalLibrary(
             playlistResolver = null
             resolvedWith = null
         }
+        val subtree = activeSubtree
+        val activePodcastSource = configuration.folders.singleOrNull()?.uri
+        val visibleRecords = if (!podcasts) records else records.map { record ->
+            if (record.paths.none { it.source == activePodcastSource } && record.availability == Availability.AVAILABLE)
+                record.copy(availability = Availability.DISCONNECTED)
+            else record
+        }
+        if (podcasts && activePodcastSource != null) {
+            val locations = records.filter { it.paths.any { path -> path.source == activePodcastSource } }
+                .mapTo(hashSetOf()) { it.location }
+            directoryCache.filter { it.source == activePodcastSource }.forEach { directory ->
+                val uri = Uri.parse(directory.id)
+                runCatching {
+                    val id = if (directory.parent == null) DocumentsContract.getTreeDocumentId(uri)
+                        else DocumentsContract.getDocumentId(uri)
+                    locations.add(documentLocation(uri, id))
+                }
+            }
+            podcastCoverage = activePodcastSource to locations
+        }
         val entries = linkedMapOf<String, FolderEntry>()
         val tracks = mutableListOf<FolderEntry>()
         val filteredOut = hashSetOf<String>()
-        directoryCache.forEach { entries[it.id] = FolderEntry(it.id, it.name, it.parent, available = it.available) }
+        val podcastExcluded = hashSetOf<String>()
+        directoryCache.filterNot { subtree.containsUri(it.id) }.forEach { entries[it.id] = FolderEntry(it.id, it.name, it.parent, available = it.available) }
         val coveredSources = hashSetOf<String>()
         val accessibleSources = hashSetOf<String>()
         records.forEach { record ->
@@ -477,6 +540,11 @@ internal class LocalLibrary(
             entries[source.uri] = FolderEntry(source.uri, source.name, available = accessible)
         }
         records.forEach { record ->
+            if (subtree.contains(record)) {
+                podcastExcluded.add(record.id)
+                filteredOut.add(record.id)
+                return@forEach
+            }
             var included = false
             record.paths.forEachIndexed { index, path ->
                 var parent = path.source
@@ -495,8 +563,10 @@ internal class LocalLibrary(
             if (folderFilter.enabled && !included) filteredOut.add(record.id)
         }
         val paths = folderFilterPaths(entries.values)
-        mutable.value = mutable.value.withTracks(records, filteredOut).copy(
-            playlists = playlists, version = version, ready = ready, portablePlaylists = portable,
+        mutable.value = mutable.value.withTracks(visibleRecords, filteredOut).copy(
+            playlists = playlists, version = version, ready = ready, podcastExcludedIds = podcastExcluded,
+            portablePlaylists = portable.filterNot { subtree.containsUri(it.source) ||
+                it.directory.directories.any(subtree::containsUri) },
             folders = filteredFolderTree(paths, tracks, folderFilter, configuration.exclusions),
             folderFilter = folderFilter, filterFolders = paths.filter { it.path.source == folderFilter.source }
         )
@@ -637,7 +707,7 @@ internal class LocalLibrary(
                         db.commit(changed, emptyList(), live.playlists, directories, live.portablePlaylists, portable)
                     }
                     directoryCache = directories
-                    if (version != live.version) timings.measure(ScanStage.PUBLISH) {
+                    if (version != live.version || podcasts) timings.measure(ScanStage.PUBLISH) {
                         publish(records, live.playlists, version, portable = portable)
                     }
                     resolvedWith = resolver
@@ -652,14 +722,14 @@ internal class LocalLibrary(
 
     private suspend fun beginScan(
         config: OnboardingState, configChanged: Boolean, summary: ScanSummary, timings: ScanTimings
-    ): Long = changeLibrary {
+    ): Pair<Long, PodcastSubtree> = changeLibrary {
         configuration = config
         val previousFilter = folderFilter
         folderFilter = readFolderFilter(config)
         generation++
         editedDuringScan.clear()
         val before = mutable.value
-        val retained = before.records.mapNotNull { record ->
+        val retained = if (podcasts) before.records else before.records.mapNotNull { record ->
             val paths = record.paths.filter { path -> config.folders.any { it.uri == path.source } && path.directories.none { it in config.exclusions } }
             record.copy(paths = paths).takeIf { paths.isNotEmpty() }
         }
@@ -679,7 +749,7 @@ internal class LocalLibrary(
             publish(records, playlists, version, portable = retainedPortable)
         }
         mutable.value = mutable.value.copy(summary = summary)
-        generation
+        generation to activeSubtree
     }
 
     private suspend fun scan(wanted: Set<String>, triggers: Set<ScanTrigger>) = coroutineScope { scanPass(wanted, triggers, this) }
@@ -695,7 +765,7 @@ internal class LocalLibrary(
         val config = loadOnboarding(prefs)
         val configChanged = configuration.folders != config.folders || configuration.exclusions != config.exclusions
         if (config.resetPending) return
-        val startedGeneration = beginScan(config, configChanged, summary, timings)
+        val (startedGeneration, subtree) = beginScan(config, configChanged, summary, timings)
         context.contentResolver.let { resolver -> observers.forEach { runCatching { resolver.unregisterContentObserver(it) } }; observers.clear() }
         config.folders.forEach { source ->
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -793,7 +863,7 @@ internal class LocalLibrary(
                 val (metadata, fingerprint) = outcome.getOrThrow()
                 val record = LibraryRecord(trackId, document.location, document.uri.toString(), document.name,
                     document.size, document.modified, fingerprint, metadata,
-                    known?.importedAt ?: result.importedAt, listOf(path))
+                    known?.importedAt ?: result.importedAt, listOf(path)).let { if (podcasts) it.podcastMetadata() else it }
                 if (known == null && fingerprint.isNotEmpty() && fingerprint in originalFingerprints) {
                     pending[document.location] = record
                 } else {
@@ -829,6 +899,7 @@ internal class LocalLibrary(
                             val mime = it.getString(2) ?: ""
                             if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                                 val child = uri.toString()
+                                if (subtree.contains(tree.authority, docId)) continue
                                 val includeChildAudio = includeAudio && child !in config.exclusions
                                 if (includeChildAudio || !includeAudio) {
                                     walk(docId, directories + child, names + name, includeChildAudio)
@@ -843,7 +914,10 @@ internal class LocalLibrary(
                                         summary = summary.copy(failures = summary.failures + "$name: ${exception.message ?: "Folder unavailable"}")
                                     }
                                 }
+                            } else if (subtree.contains(tree.authority, docId)) {
+                                continue
                             } else if (includeAudio && isPlaylistFile(name)) {
+                                if (podcasts) continue
                                 val file = PlaylistFile(uri, documentLocation(tree, docId), name,
                                     LibraryPath(source.uri, directories, names),
                                     if (it.isNull(3)) -1 else it.getLong(3), if (it.isNull(4)) 0 else it.getLong(4))
@@ -887,17 +961,22 @@ internal class LocalLibrary(
                     }
                 }
                 try {
-                    walk(DocumentsContract.getTreeDocumentId(tree), emptyList(), emptyList(), true)
+                    val root = DocumentsContract.getTreeDocumentId(tree)
+                    if (!subtree.contains(tree.authority, root)) walk(root, emptyList(), emptyList(), true)
                     if (complete) completed.add(source.uri) else summary = summary.copy(incomplete = true)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (exception: Exception) {
+                    if (podcasts) {
+                        directoriesById[source.uri] = LibraryDirectory(source.uri, source.uri, source.name, null, available = false)
+                        directoriesChanged = true
+                    }
                     failedSources[source.uri] = if (exception is SecurityException) Availability.ACCESS_LOST else Availability.DISCONNECTED
                     summary = summary.copy(incomplete = true, failures = summary.failures + "${source.name}: ${exception.message ?: "Source unavailable"}")
                 }
             }
             reads.drain()
             // Absence is evidence only when every source covering this physical copy completed.
-            val missing = original.filter { record -> record.paths.isNotEmpty() && record.paths.all { path ->
+            val missing = original.filter { record -> !subtree.contains(record) && record.paths.isNotEmpty() && record.paths.all { path ->
                 path.source in completed && record.location !in seen[path.source].orEmpty()
             } }.map { it.id }.toSet()
             val matches = relocationMatches(original, pending.values.toList(), missing)

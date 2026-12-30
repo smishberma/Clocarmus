@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import com.example.clocarmus.ui.player.*
 import com.example.clocarmus.ui.startup.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.io.File
 
 /** Uses real SQLite and an injected document provider boundary. No changes to personal app state. */
@@ -63,6 +64,51 @@ class LocalLibraryTest : InstrumentationTestCase() {
         val queries = access.queries
         repository.refresh()
         awaitIdle { access.queries > queries }
+    }
+
+    fun testPodcastFolderExcludesIndexedMusicAndRetainsEpisodeIdentityAcrossDirectoryChanges() = runBlocking {
+        access.nested = true
+        access.extraFiles = 1
+        val oldPass = repository.state.value.summary.passId
+        repository.refresh()
+        awaitIdle { it.summary.passId > oldPass && it.tracks.size == 2 }
+        val track = repository.state.value.records.first { it.filename == "song.wav" }
+        val podcastPrefs = context.getSharedPreferences(PODCAST_DIRECTORY_PREFS, 0)
+        fun select(id: String) = saveOnboarding(podcastPrefs, OnboardingState(completed = true,
+            folders = listOf(OnboardingFolder("content://test.documents/tree/$id", id, "Test"))))
+        context.getDatabasePath("podcast-library.db").delete()
+        select("sub")
+        val podcasts = LocalLibrary(context, access, podcasts = true)
+        suspend fun settled(condition: (LibrarySnapshot) -> Boolean): LibrarySnapshot = withTimeout(15_000) {
+            podcasts.state.first { it.ready && !it.summary.running && condition(it) }
+        }
+        try {
+            awaitIdle { track.id !in it.tracksById && it.indexedTrackCount == 1 }
+            val episode = settled { it.tracks.any { episode -> episode.available } }.tracks.single()
+            assertEquals("Unknown", episode.artist)
+            assertTrue(podcasts.state.value.portablePlaylists.isEmpty())
+            podcasts.editPlaylists { it.add(FAVORITES, episode.id, 10) }
+
+            access.fail = true
+            podcasts.refresh()
+            assertEquals(episode.id, settled { it.summary.incomplete }.tracks.single().id)
+            assertFalse(podcasts.state.value.tracks.single().available)
+            access.fail = false
+            access.file = "second-directory"
+            select("other")
+            settled { snapshot -> snapshot.tracks.any { it.title == "second-directory.wav" && it.available } }
+            assertFalse(podcasts.state.value.tracksById.getValue(episode.id).available)
+
+            access.file = "song"
+            select("sub")
+            val restored = settled { it.tracksById[episode.id]?.available == true }
+            assertTrue(restored.playlists.contains(FAVORITES, episode.id))
+            assertFalse(repository.state.value.tracksById.containsKey(track.id))
+        } finally {
+            podcasts.close()
+            podcastPrefs.edit().clear().commit()
+            context.getDatabasePath("podcast-library.db").delete()
+        }
     }
 
     fun testImportDiagnosticsSurviveCachedRefreshRestartAndLaterImports() {
@@ -906,6 +952,53 @@ class LocalLibraryTest : InstrumentationTestCase() {
         files.onExport = { exported = it }
         runBlocking { repository.exportPlaylist(cached.id, destination) }
         assertEquals(0, exported?.size)
+    }
+
+    fun testPodcastCoverageReusesMusicScanAndPlaylistUntilOverlapChanges() = runBlocking {
+        repository.close()
+        val prefs = context.getSharedPreferences(PODCAST_DIRECTORY_PREFS, 0)
+        val tree = "content://test.documents/tree/podcasts"
+        val files = TestPlaylistFiles()
+        access.playlists = { listOf("Road.m3u") }
+        access.playlistSize = files.contents!!.size.toLong()
+        var locations = setOf("test.documents:episode")
+        try {
+            saveOnboarding(prefs, OnboardingState(completed = true,
+                folders = listOf(OnboardingFolder(tree, "Podcasts", "Test"))))
+            repository = LocalLibrary(context, access, files, podcastLocations = { locations })
+            awaitIdle { repository.completedScan.value != null }
+            val song = repository.state.value.tracks.single().id
+            val startup = repository.state.value.summary.passId
+            val reads = files.reads.get()
+            assertEquals(1, reads)
+
+            // A fresh set with the same contents is normal after the podcast scan finishes.
+            locations = hashSetOf("test.documents:episode")
+            repository.refreshPodcastSeparation().join()
+            repository.refresh(trigger = ScanTrigger.FOREGROUND)
+            awaitIdle { it.summary.passId > startup }
+            assertEquals(startup + 1, repository.state.value.summary.passId)
+            assertTrue(repository.state.value.summary.diagnostics.contains("triggers=FOREGROUND "))
+            assertEquals(reads, files.reads.get())
+
+            locations = locations + "test.documents:song"
+            repository.refreshPodcastSeparation().join()
+            awaitIdle { it.summary.passId > startup + 1 }
+            assertTrue(repository.state.value.tracks.isEmpty())
+            assertNull(repository.state.value.portablePlaylists.single().trackIds.first())
+            val excluded = repository.state.value.summary.passId
+            val excludedReads = files.reads.get()
+            repository.refresh(trigger = ScanTrigger.FOREGROUND)
+            awaitIdle { it.summary.passId > excluded }
+            assertEquals(excludedReads, files.reads.get())
+
+            locations = emptySet()
+            repository.refreshPodcastSeparation().join()
+            awaitIdle { it.summary.passId > excluded + 1 }
+            assertEquals(song, repository.state.value.portablePlaylists.single().trackIds.first())
+        } finally {
+            prefs.edit().clear().commit()
+        }
     }
 
     fun testPlaylistRefreshUsesVerifiedMetadataAndRechecksManualAndChangedTrackInputs() {

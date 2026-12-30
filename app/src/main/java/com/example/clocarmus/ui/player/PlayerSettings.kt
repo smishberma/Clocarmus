@@ -46,7 +46,8 @@ internal data class PlayerSettings(
     val blurAlbumArt: Boolean = false,
     val clockType: ClockType = ClockType.DIGITAL,
     val analogClock: AnalogClockStyle = AnalogClockStyle.CLASSIC,
-    val hidePlayerYear: Boolean = false
+    val hidePlayerYear: Boolean = false,
+    val inactivityScreenDimming: Boolean = false
 ) {
     fun resetClock(): PlayerSettings = copy(
         clockType = ClockType.DIGITAL, clock = ClockStyle.DEFAULT, twentyFourHour = false,
@@ -137,11 +138,13 @@ internal fun loadPlayerSettings(prefs: SharedPreferences): PlayerSettings {
         prefs.getBoolean("blurAlbumArt", false),
         choice("clockType", ClockType.entries.toTypedArray(), ClockType.DIGITAL),
         choice("analogClock", AnalogClockStyle.entries.toTypedArray(), AnalogClockStyle.CLASSIC),
-        hidePlayerYear = prefs.getBoolean("hidePlayerYear", false))
+        hidePlayerYear = prefs.getBoolean("hidePlayerYear", false),
+        inactivityScreenDimming = prefs.getBoolean("inactivityScreenDimming", false))
 }
 internal fun savePlayerSettings(prefs: SharedPreferences, settings: PlayerSettings) {
     prefs.edit().putBoolean("autoplay", settings.autoplay).putBoolean("statusBar", settings.statusBar)
         .putBoolean("hidePlayerYear", settings.hidePlayerYear)
+        .putBoolean("inactivityScreenDimming", settings.inactivityScreenDimming)
         .putBoolean("disableFade", settings.disableFade).putString("background", settings.background.name)
         .putString("solidBackground", settings.solidBackground.name).putString("gradientBackground", settings.gradientBackground.name)
         .putString("clock", settings.clock.name).putBoolean("twentyFourHour", settings.twentyFourHour)

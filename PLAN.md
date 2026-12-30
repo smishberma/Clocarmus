@@ -1,6 +1,6 @@
 # Clocarmus — v1 plan
 
-**Current implementation stage (2026-11-28): Real playback and lifecycle — in progress; browser and scanner performance revisions implemented.** Normal browsing uses the real local library and now connects to a process-owned playback controller with platform decoding, a media-playback foreground service, media-session controls, focus/output interruption handling, and atomic paused-restoration checkpoints. Reference previews retain demo fixtures. Genuine Shuffle now includes collection refresh, consumption/replay, durable collection history, linked queue/cursor recovery and virtualized Queue rows; general mixed-duplicate performance, full large-library acceptance, opt-in startup/sleep autoplay and broader hardware acceptance remain pending. Shared library browsers now use lazy rows, All Tracks prepares sorting/search off the UI thread, and scanning uses batched persistence, four concurrent metadata readers and shared artwork caching without whole-file audio hashing. Physical Android 11 SD-card performance remains awaiting user testing. See [implementation contracts and limits](docs/compatibility-and-contracts.md) and [browser behavior and validation](docs/ui-transitions.md). Historical demo-stage validation notes below describe their original builds.
+**Current implementation stage (2026-11-28): Real playback and lifecycle — in progress; browser and scanner performance revisions implemented.** Normal browsing uses the real local library and now connects to a process-owned playback controller with platform decoding, a media-playback foreground service, media-session controls, focus/output interruption handling, and atomic paused-restoration checkpoints. Reference previews retain demo fixtures. Genuine Shuffle now includes collection refresh, consumption/replay, durable collection history, linked queue/cursor recovery and virtualized Queue rows; general mixed-duplicate performance, full large-library acceptance, head-unit sleep autoplay and broader hardware acceptance remain pending. Shared library browsers now use lazy rows, All Tracks prepares sorting/search off the UI thread, and scanning uses batched persistence, four concurrent metadata readers and shared artwork caching without whole-file audio hashing. Physical Android 11 SD-card performance remains awaiting user testing. See [implementation contracts and limits](docs/compatibility-and-contracts.md) and [browser behavior and validation](docs/ui-transitions.md). Historical demo-stage validation notes below describe their original builds.
 
 Historical visual-shell status: main player, menu, All Tracks, Artists, the three-screen Albums demo flow, Playlists browsing/management, the five-screen Genres flow, the main-player Manage playlists popup, the two-screen Folders demo flow, the fresh-start Splash screen, shared Track Options with next/stop scheduling and Track info, the main-player Queues/Track info button redesign, playback Queue management, and the Settings demo flow (035–045) are implemented on `headunit_a6`. Browsers use demo metadata with search, retained list state, selection, interactive fast scrolling, and the 15-second inactivity return after track selection. Artist Play all and Play album update the demo queue, disable shuffle, and return immediately. Shared album options support entry from Artists and an explicitly scoped Album Artist shortcut. Automatic marquees for overflowing music titles and metadata are implemented across the player and all eight track, artist, and album browsing panes. Welcome onboarding (046–050) is implemented with Android permission requests, persisted tree grants and exclusions, completion routing, and the centered Lottie loading animation (three seconds on black). Optional Launcher mode and the app drawer (051–052) are implemented with real Android app discovery and Home selection; the existing clock and player UI are reused. Real library and initial audio playback are connected; the remaining playback contracts and platform acceptance work are in progress.
 
@@ -15,6 +15,82 @@ The first release is validated on an Android Virtual Device (AVD) with 100 track
 The current project is a minimal Compose shell using package/application ID `com.example.clocarmus`. Preserve this identity. Repository configuration currently declares minimum SDK 23, compile/target SDK 35, Java compatibility 17, AGP 9.2.1, Kotlin Compose plugin 2.2.10, Compose BOM 2024.09.03, and Activity Compose 1.8.2. These are recorded configuration values, not a verified compatibility endorsement. Verify exact dependency versions and current official documentation before implementation; do not silently replace the user's stack or raise the minimum SDK.
 
 ## 2. Agreed interface and journeys
+
+### Inactivity Screen Dimming
+
+Agreed 2026-12-30 · Implemented.
+
+- In Settings → Screen, place **Enable inactivity screen dimming** directly below **Disable buttons fade out in main player**. Default it to off for new and existing installations and persist the choice across restarts. The two preferences operate independently.
+- After two minutes of inactivity, fade a black overlay from transparent to 70% opacity over one second. Cover both panes, including the clock, across music and Podcast Mode, browsers, Settings, the app drawer and in-app popups. Playback continues normally.
+- The first touch anywhere during the fade or while dimmed immediately removes the overlay. Consume that entire gesture through release or cancellation so it cannot activate a control, seek, change volume, scroll or dismiss a popup. The next gesture works normally.
+- Restart the full two-minute interval after touch interactions, including wake gestures, swipes and drags. Defer dimming while a touch is held. Physical media-button input restores brightness and restarts the timer while performing its normal action. Clock updates, playback progress and automatic track changes do not reset the timer.
+- Verify that the first tap over Pause restores brightness while playback continues, the second tap pauses, and a drag beginning on a dimmed slider leaves its value intact. Check that dimming returns after another two minutes of inactivity.
+
+On API 23, live playback passed the two-minute dim and re-dim checks. The
+wake tap preserved playback, the next tap paused, and a wake drag preserved
+volume. Focused window and gesture tests ran on API 23 and API 29. On API 29,
+the setting survived a restart, and an injected media Pause key woke the
+dimmed Settings screen and paused playback. Captures and test logs are in
+`build/validation/inactivity-dimming/`. Physical head-unit validation remains
+pending.
+
+### Podcast Mode
+
+Agreed 2026-12-29 · Implemented. Provide a dedicated offline player for locally downloaded podcast audio. Use the [Podcast Mode mockups](design/screens/podcast-mode/) and [supplied SVG assets](design/assets/podcast-mode/).
+
+#### Entry and library separation
+
+- Add **Podcasts** beside Folders and Filter on the second [Menu page](design/screens/podcast-mode/podcast-mode-menu-screen.png). On first entry show [onboarding](design/screens/podcast-mode/podcast-mode-onboarding.png). **Select directory** opens Android’s folder picker. Scan one selected directory recursively, then open the Podcast Browser on **All** so the user can choose the first episode.
+- Add **Podcast directory** under Settings → Library → Manage with actions to change the directory and rescan. Refresh automatically on app startup, Podcast Mode entry and storage reconnection.
+- The [Podcast Mode menu shortcuts](design/screens/podcast-mode/podcast-mode-shortcuts.png) provide direct **Rescan now** and **Change podcasts directory** actions for the podcast folder. Back or tapping outside restores the main Podcast Mode menu.
+- Keep podcast files out of the music library, including search, counts and playback collections. Automatically exclude the podcast subtree from overlapping music sources, including files previously indexed as music. Apply separation regardless of which folder was configured first. Preserve the files on disk.
+- If the directory becomes unavailable, show an unavailable message and retain the session, progress, timestamps, playlists and queue. Reconcile on reconnection. Keep listening history and timestamps associated with their original files across directory changes so selecting an earlier directory restores them.
+
+#### Mode switching and restoration
+
+- Entering Podcast Mode pauses music and saves its exact session. Restore the previous podcast session paused, including the current episode, position, queue order and stop marker. Keep each mode’s playlists, playback history and session independent.
+- The top-left Menu button opens the [updated Podcast Mode menu](design/screens/podcast-mode/podcast-mode-exit-prompt.png) with **Playlists** and **Exit Podcast Mode**. Use the supplied exit icon. Back returns to the podcast player. Exit immediately pauses and saves the podcast session and restores the paused music player with its queue, position, shuffle and repeat state. The menu replaces the earlier exit confirmation.
+- Restore the last active mode on app restart. Apply the existing opt-in autoplay-on-start policy to that mode, including its previously-playing requirement. Explicit mode switches and storage reconnection restore paused.
+
+#### Player and transport
+
+- Match the [podcast main player](design/screens/podcast-mode/podcast-mode-main-screen.png), including its reduced control set, Podcast mode pill below the volume bar and dedicated blue background throughout the mode. Inherit the clock, divider, right-hand-drive layout, status bar and button-fading preferences. Reuse shared volume and seek behavior.
+- Show the Title tag or filename including extension. For the station, use Artist, then Album Artist, then “Unknown”. Omit the episode date on the main player. Use embedded cover art when available and the supplied podcast placeholder otherwise.
+- Use the supplied 10-second rewind, Play/Pause and 30-second forward artwork. Map hardware Previous and Next, including headset and steering-wheel commands, to the same 10-second rewind and 30-second forward actions while in Podcast Mode.
+- The info button opens the existing Track info panel for the episode. Place Podcast Browser below it. Use the other controls for playlist membership, Queue and timestamps as shown.
+
+#### Podcast Browser and listening history
+
+- Follow the [browser](design/screens/podcast-mode/podcast-mode-podcast-browser.png) and [empty state](design/screens/podcast-mode/podcast-mode-podcast-browser-empty.png). Provide **All**, **In-progress**, **Unplayed** and **Finished** tabs. Sort each by file modification date, newest first, with alphabetical title order for ties. Show modification date and duration in browser rows.
+- Draw each episode’s progress circle from its saved position and duration, updating the current episode during playback. Use the supplied play icon for unplayed files, pause for in-progress files and check for finished files. Highlight the current episode as shown.
+- Save positions independently per file during playback and on pause, episode change, mode switch and shutdown. A started, unfinished episode belongs to In-progress. Reaching the end marks it Finished. Long-press offers **Mark as played** and **Mark as unplayed**. Marking unplayed resets the saved position.
+- Tapping an episode immediately starts playback and returns to the podcast player. Resume in-progress episodes at their saved positions. Start unplayed and finished episodes at the beginning. Replaying a finished episode moves it back to In-progress.
+- Build the queue from the selected tab’s displayed order before changing the episode’s status. Keep that order stable as episodes move between tabs. Advance through the queue automatically until it ends or **Stop after this file** takes effect.
+
+#### Podcast playlists, Queue and file options
+
+- Open podcast playlists from the Podcast Mode menu. Reuse Add to Playlists and local playlist management, including creation, membership changes and custom ordering. Maintain separate Favorites, Recently added, Recently played and custom playlists. Keep podcast playlists local, omit portable playlist discovery and export, and play in list order without Shuffle all.
+- Reuse Queue behavior, including animated drag reordering, occurrence-specific actions, Play next and Stop after. In podcast options use **Podcast audio options**, **Stop after this file** and **File info** in place of the music labels. Reuse the existing information view and navigation.
+
+#### Timestamps
+
+- Match the [timestamp panel](design/screens/podcast-mode/podcast-mode-timestamp-panel.png) and [empty state](design/screens/podcast-mode/podcast-mode-timestamp-panel-empty.png). Keep a separate persistent list per episode. **New Timestamp** captures the current playback position while playing or paused. Sort chronologically and prevent duplicate entries within the same second.
+- Tapping a timestamp seeks within its episode, preserves playing or paused state and keeps the panel open. Return to the podcast player after the shared inactivity interval, currently 15 seconds. Reset on interaction and suspend during deletion confirmation. The trash button asks for confirmation before removing the selected timestamp.
+
+#### Acceptance
+
+- Verify first entry, nested music-folder exclusion, new downloads, unavailable storage, reconnection and switching back to a previous directory. Check missing tags and artwork, all four browser tabs, status changes during playback and stable queue order.
+- Switch both ways during playback and restart in each mode with autoplay off and on. Verify independent queues, positions, music shuffle and repeat, podcast playlists and timestamps. Exercise hardware skips, queue dragging, stop-after, paused and playing timestamp jumps, deletion cancellation, inactivity return and both pane arrangements.
+
+The API 23 emulator exercised the native folder picker, first entry into All,
+recursive import, missing-tag and artwork fallbacks, media-key seeks, timestamp
+creation, deletion cancellation and inactivity return, exit back to the paused
+music player, and paused restart in the right-hand-drive layout. Focused tests
+on API 23 and API 29 cover cached music exclusion, disconnected storage,
+reselecting an earlier directory, queue order and stop-after, timestamp
+persistence and paused seeking, and previously-playing startup eligibility.
+Physical head-unit and steering-wheel validation remain pending. Captures and
+test logs are in `build/validation/podcast-mode/`.
 
 ### Drag and Drop to Reorder Pinned Dock Apps
 

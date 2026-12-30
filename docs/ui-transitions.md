@@ -17,6 +17,16 @@ becomes visible again, it shows the current media level and mute state
 immediately. The clock remains steady except when switching to or from the app
 drawer on its half of the display.
 
+Settings → Screen offers optional inactivity screen dimming, off by default.
+While the player activity is resumed, a shared two-minute timer covers both
+panes and all in-app dialogs. It starts a one-second fade to 70% black. The
+window that receives a wake touch consumes the gesture through release or
+cancellation, including outside taps on dialogs. A wake touch also restores
+faded player buttons immediately and restarts their ten-second countdown
+on release. A held touch defers dimming.
+Media-button input resets the timer and continues through normal media-session
+dispatch. The timer is independent of playback and of the player button fade.
+
 Navigation snapshots retain the outgoing destination until its fade finishes.
 Outgoing views have their touch input and accessibility semantics suppressed and
 use an inactive lifecycle owner so their Back handlers cannot intercept the

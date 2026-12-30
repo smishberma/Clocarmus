@@ -176,9 +176,12 @@ internal fun playlistTrackPaths(records: List<LibraryRecord>, sources: Set<Strin
 
 /** Shared by scans and edits until the record list or accessible grants change. */
 internal class PlaylistResolver(
-    private val records: List<LibraryRecord>, private val sources: Set<String>
+    private val records: List<LibraryRecord>, private val sources: Set<String>, subtree: PodcastSubtree
 ) {
-    private val index by lazy { PlaylistPaths(playlistTrackPaths(records, sources)) }
+    private val index by lazy {
+        val music = if (subtree.configured) records.filterNot(subtree::contains) else records
+        PlaylistPaths(playlistTrackPaths(music, sources))
+    }
 
     fun matches(records: List<LibraryRecord>, sources: Set<String>) =
         this.records === records && this.sources == sources

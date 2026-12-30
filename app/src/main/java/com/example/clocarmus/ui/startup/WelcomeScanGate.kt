@@ -1,7 +1,7 @@
 package com.example.clocarmus.ui.startup
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
+import com.example.clocarmus.ui.ClocarmusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -66,7 +66,7 @@ internal fun WelcomeScanGate(
         }
     }
     BackHandler { if (active) cancel() else finish() }
-    LibraryScanScreen(if (cancelRequested && !active) summary.copy(cancelled = true) else summary, if (preview != null) { if (summary.running) 1470 else 1468 } else snapshot.records.size,
+    LibraryScanScreen(if (cancelRequested && !active) summary.copy(cancelled = true) else summary, if (preview != null) { if (summary.running) 1470 else 1468 } else snapshot.indexedTrackCount,
         active, cancelRequested && active, saving || error != null, preview != null, ::cancel,
         onRescan = {
             cancelRequested = false

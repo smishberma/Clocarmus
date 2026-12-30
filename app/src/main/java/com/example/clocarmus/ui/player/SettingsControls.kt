@@ -46,11 +46,11 @@ internal class SettingsShortcut(initiallyOpen: Boolean) {
     var open by mutableStateOf(initiallyOpen)
     var root: LayoutCoordinates? = null
     var buttonBounds = Rect.Zero
-    var rescanBounds = Rect.Zero
+    var actionBounds = Rect.Zero
 
     fun dismissOutside(position: Offset) {
         val rootPosition = root?.takeIf { it.isAttached }?.localToRoot(position) ?: return
-        if (rootPosition !in buttonBounds && rootPosition !in rescanBounds) open = false
+        if (rootPosition !in buttonBounds && rootPosition !in actionBounds) open = false
     }
 }
 
