@@ -878,10 +878,13 @@ internal fun MainPlayerScreen(referencePreview: Boolean = false, menuPreview: Bo
                                         PLAYER_LEFT_COLUMN_X, 540f, 72f, opacity = controlOpacity) {
                                         navigate(BrowserDestination("podcast-browser"))
                                     }
-                                    AssetButton("Timestamps", R.drawable.podcast_timestamp_icon, grid,
+                                    val timestamps = playback?.podcastHistory?.get(selectedTrack?.id)?.timestamps
+                                    val timestampIcon = if (timestamps.isNullOrEmpty()) R.drawable.podcast_timestamp_icon
+                                        else R.drawable.podcast_timestamp_icon_used
+                                    AssetButton("Timestamps", timestampIcon, grid,
                                         PLAYER_RIGHT_COLUMN_X, 540f, 60f, opacity = controlOpacity, enabled = selectedTrack != null) {
                                         timestampEpisode = selectedTrackId
-                                    navigate(BrowserDestination("podcast-timestamps"))
+                                        navigate(BrowserDestination("podcast-timestamps"))
                                         browsingReturn.trackSelected()
                                     }
                                 } else {

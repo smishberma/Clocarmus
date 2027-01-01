@@ -43,7 +43,7 @@ internal fun trackFileType(filename: String?): String? {
 }
 
 internal fun trackInfoContent(track: TrackMenuEntry?, filename: String? = null, filePath: String? = null,
-    fileSizeBytes: Long? = null): TrackInfoContent {
+    fileSizeBytes: Long? = null, podcasts: Boolean = false): TrackInfoContent {
     val fileType = trackFileType(filename)
     val fileSize = fileSizeBytes?.takeIf { it >= 0 }?.let {
         String.format(java.util.Locale.ROOT, "%.2f MB", it / 1_000_000.0)
@@ -54,8 +54,15 @@ internal fun trackInfoContent(track: TrackMenuEntry?, filename: String? = null, 
         track == null || (!track.available && track.tags == null) ->
             TrackInfoContent(if (track != null) fileFields.filter { it.second != null } else emptyList(),
                 "File unavailable — no saved tags available")
-        else -> TrackInfoContent(fileFields + (track.tags ?: TrackTags()).fields().map { (label, value) ->
-            label to if (label in track.tags?.unreadFields.orEmpty() && value == null) "Not read" else value
+        else -> TrackInfoContent(fileFields + (track.tags ?: TrackTags()).fields().mapNotNull { (label, value) ->
+            val title = if (podcasts) when (label) {
+                "Artist(s)" -> "Podcast"
+                "Album" -> "Show"
+                "Track number" -> "Episode number"
+                "Total album tracks", "Composer" -> return@mapNotNull null
+                else -> label
+            } else label
+            title to if (label in track.tags?.unreadFields.orEmpty() && value == null) "Not read" else value
         }, if (!track.available) "File unavailable — showing saved tags" else null)
     }
 }

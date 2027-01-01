@@ -72,11 +72,11 @@ Agreed 2026-12-29 · Implemented. Provide a dedicated offline player for locally
 #### Podcast playlists, Queue and file options
 
 - Open podcast playlists from the Podcast Mode menu. Reuse Add to Playlists and local playlist management, including creation, membership changes and custom ordering. Maintain separate Favorites, Recently added, Recently played and custom playlists. Keep podcast playlists local, omit portable playlist discovery and export, and play in list order without Shuffle all.
-- Reuse Queue behavior, including animated drag reordering, occurrence-specific actions, Play next and Stop after. In podcast options use **Podcast audio options**, **Stop after this file** and **File info** in place of the music labels. Reuse the existing information view and navigation.
+- Reuse Queue behavior, including animated drag reordering, occurrence-specific actions, Play next and Stop after. In podcast options use **Podcast audio options**, **Stop after this file** and **File info** in place of the music labels. Reuse the existing information view and navigation. File info labels the artist, album and track number as **Podcast**, **Show** and **Episode number**, and omits total album tracks and composer.
 
 #### Timestamps
 
-- Match the [timestamp panel](design/screens/podcast-mode/podcast-mode-timestamp-panel.png) and [empty state](design/screens/podcast-mode/podcast-mode-timestamp-panel-empty.png). Keep a separate persistent list per episode. **New Timestamp** captures the current playback position while playing or paused. Sort chronologically and prevent duplicate entries within the same second.
+- Match the [timestamp panel](design/screens/podcast-mode/podcast-mode-timestamp-panel.png) and [empty state](design/screens/podcast-mode/podcast-mode-timestamp-panel-empty.png). Keep a separate persistent list per episode. Show the used Timestamps icon on the podcast player whenever the selected episode has at least one saved timestamp. **New Timestamp** captures the current playback position while playing or paused. Sort chronologically and prevent duplicate entries within the same second.
 - Tapping a timestamp seeks within its episode, preserves playing or paused state and keeps the panel open. Return to the podcast player after the shared inactivity interval, currently 15 seconds. Reset on interaction and suspend during deletion confirmation. The trash button asks for confirmation before removing the selected timestamp.
 
 #### Acceptance

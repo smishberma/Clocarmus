@@ -19,6 +19,16 @@ class TrackTagsTest {
         assertTrue(fields.all { it.second == null })
     }
 
+    @Test fun podcastFileInfoShowsEpisodeTagsWithPodcastLabels() {
+        val tags = TrackTags(artists = listOf("First", "Second"), releaseDate = "2026-12-01",
+            trackNumber = "3/12", composer = "Composer", unreadFields = setOf("Album"))
+        val fields = trackInfoContent(track(tags), "episode.mp3", "Shows/episode.mp3", 1_000_000,
+            podcasts = true).fields
+        assertEquals(listOf("File type" to "MP3", "File path" to "Shows/episode.mp3",
+            "File size" to "1.00 MB", "Podcast" to "First, Second", "Show" to "Not read",
+            "Year" to "2026", "Episode number" to "3"), fields)
+    }
+
     @Test fun compoundTrackTagSuppliesBothNumbersWithoutInferringATotal() {
         assertEquals("3", TrackTags(trackNumber = "3/12").fields().toMap()["Track number"])
         assertEquals("12", TrackTags(trackNumber = "3/12").fields().toMap()["Total album tracks"])

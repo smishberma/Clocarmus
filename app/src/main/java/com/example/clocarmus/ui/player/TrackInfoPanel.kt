@@ -20,7 +20,7 @@ import com.example.clocarmus.ui.theme.InterFontFamily
 @Composable
 internal fun TrackInfoPanel(grid: PlayerGrid, track: TrackMenuEntry?, scroll: ScrollState, onClose: () -> Unit, filename: String? = null,
     filePath: String? = null, fileSizeBytes: Long? = null, podcasts: Boolean = false) {
-    val content = trackInfoContent(track, filename, filePath, fileSizeBytes)
+    val content = trackInfoContent(track, filename, filePath, fileSizeBytes, podcasts = podcasts)
     PlayerBackButton(grid, onClose)
     CollectionsButton("Close", grid, 293f, onClick = onClose)
     GradientPanelBackground(grid.place(69f, 304f, 862f, 754f))
