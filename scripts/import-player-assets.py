@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if args.group in (None, 'animated-dividers'):
     raw = ROOT / 'app/src/main/res/raw'
     raw.mkdir(parents=True, exist_ok=True)
-    for source, target in [('equalizer', 'divider_equalizer'), ('Color-Line', 'divider_color_line')]:
+    for source, target in [('equalizer', 'divider_equalizer'), ('Color-Line', 'divider_color_line'), ('wave', 'divider_wave')]:
         if args.asset in (None, source):
             shutil.copyfile(ROOT / f'design/assets/animated-dividers/{source}.json', raw / f'{target}.json')
 if args.group == 'animated-dividers':

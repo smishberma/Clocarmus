@@ -1,6 +1,7 @@
 package com.example.clocarmus.ui.player
 
 import android.content.SharedPreferences
+import androidx.annotation.RawRes
 import androidx.annotation.DrawableRes
 import com.example.clocarmus.R
 import androidx.compose.ui.graphics.Color
@@ -24,12 +25,17 @@ internal enum class AnalogClockStyle(val label: String) {
     CLASSIC("Classic"), CLEAR_MINIMAL("Clear minimal"), DETAILED("Detailed")
 }
 // Preserve stored keys so existing divider selections keep their appearance.
-internal enum class DividerStyle(val label: String) { HIDDEN("None (Default)"), DEFAULT("Line"), DOTTED("Dotted"), SQUIGGLY("Squiggly"), BEAM("Beam"), EQUALIZER("Vertical visualizer"), COLOR_LINE("Color line") }
+internal enum class DividerStyle(val label: String, @RawRes val animationResource: Int? = null) {
+    HIDDEN("None (Default)"), DEFAULT("Line"), DOTTED("Dotted"), SQUIGGLY("Squiggly"), BEAM("Beam"),
+    EQUALIZER("Vertical visualizer", R.raw.divider_equalizer),
+    COLOR_LINE("Color line", R.raw.divider_color_line),
+    WAVE("Wave", R.raw.divider_wave)
+}
 
 internal enum class DividerType(val label: String) { NONE("None (Default)"), STATIC("Static"), ANIMATED("Animated") }
 internal val staticDividerStyles = listOf(DividerStyle.DEFAULT, DividerStyle.DOTTED, DividerStyle.SQUIGGLY, DividerStyle.BEAM)
 
-internal val animatedDividerStyles = listOf(DividerStyle.EQUALIZER, DividerStyle.COLOR_LINE)
+internal val animatedDividerStyles = DividerStyle.entries.filter { it.animationResource != null }
 
 /** These source IDs belong to the existing demo tree, not Android storage grants. */
 internal data class PlayerSettings(
@@ -57,7 +63,7 @@ internal data class PlayerSettings(
     val dividerType: DividerType
         get() = when (divider) {
             DividerStyle.HIDDEN -> DividerType.NONE
-            DividerStyle.EQUALIZER, DividerStyle.COLOR_LINE -> DividerType.ANIMATED
+            in animatedDividerStyles -> DividerType.ANIMATED
             else -> DividerType.STATIC
         }
 
@@ -121,7 +127,7 @@ internal fun loadPlayerSettings(prefs: SharedPreferences): PlayerSettings {
         legacyDivider.takeIf { it in animatedDividerStyles } ?: DividerStyle.EQUALIZER)
     val type = choice("dividerType", DividerType.entries.toTypedArray(), when (legacyDivider) {
         DividerStyle.HIDDEN -> DividerType.NONE
-        DividerStyle.EQUALIZER, DividerStyle.COLOR_LINE -> DividerType.ANIMATED
+        in animatedDividerStyles -> DividerType.ANIMATED
         else -> DividerType.STATIC
     })
     return PlayerSettings(prefs.getBoolean("autoplay", false), prefs.getBoolean("statusBar", false),

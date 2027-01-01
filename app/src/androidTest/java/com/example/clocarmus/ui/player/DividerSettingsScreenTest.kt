@@ -43,6 +43,8 @@ class DividerSettingsScreenTest : InstrumentationTestCase() {
             assertSelected("Vertical visualizer")
             click("Color line")
             assertSelected("Color line")
+            click("Wave")
+            assertSelected("Wave")
             back()
             click("Animated")
             click("Static")
@@ -65,7 +67,7 @@ class DividerSettingsScreenTest : InstrumentationTestCase() {
             click("Static")
             click("Animated")
             click("Customize")
-            assertSelected("Color line")
+            assertSelected("Wave")
             back()
             back()
             awaitNode("Theme")
@@ -100,6 +102,8 @@ class DividerSettingsScreenTest : InstrumentationTestCase() {
     fun testEqualizerFreezesResumesAndResetsWithoutTrack() = checkAnimation(DividerStyle.EQUALIZER)
 
     fun testColorLineFreezesResumesAndResetsWithoutTrack() = checkAnimation(DividerStyle.COLOR_LINE)
+
+    fun testWaveFreezesResumesAndResetsWithoutTrack() = checkAnimation(DividerStyle.WAVE)
 
     private fun checkAnimation(asset: DividerStyle) {
         val activity = startDivider()
@@ -160,14 +164,19 @@ class DividerSettingsScreenTest : InstrumentationTestCase() {
             }
             instrumentation.waitForIdleSync()
             SystemClock.sleep(250)
-            // Color line begins with zero-width shapes; the visualizer begins with white bars.
+            // Wait for the asynchronously loaded composition before sampling its first frame.
+            fun firstFrameReady(pixels: IntArray): Boolean = when (asset) {
+                DividerStyle.EQUALIZER -> pixels.any { it == android.graphics.Color.WHITE }
+                DividerStyle.WAVE -> pixels.any { android.graphics.Color.red(it) > android.graphics.Color.blue(it) }
+                else -> true // Color line begins with zero-width shapes.
+            }
             var first = dividerPixels()
             val deadline = SystemClock.uptimeMillis() + 10_000
-            while (asset == DividerStyle.EQUALIZER && first.none { it == android.graphics.Color.WHITE } && SystemClock.uptimeMillis() < deadline) {
+            while (!firstFrameReady(first) && SystemClock.uptimeMillis() < deadline) {
                 SystemClock.sleep(100)
                 first = dividerPixels()
             }
-            if (asset == DividerStyle.EQUALIZER) assertTrue("Visualizer should render white", first.any { it == android.graphics.Color.WHITE })
+            assertTrue("Expected first frame for ${asset.label}", firstFrameReady(first))
             instrumentation.runOnMainSync { playing.value = true }
             SystemClock.sleep(250)
             assertTrue("No track must retain first frame", first.contentEquals(dividerPixels()))

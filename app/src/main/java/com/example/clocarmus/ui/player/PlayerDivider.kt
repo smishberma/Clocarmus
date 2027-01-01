@@ -31,20 +31,24 @@ internal fun PlayerDivider(style: DividerStyle, modifier: Modifier = Modifier, p
     // Owned by the shell, not individual screens or the conditional animation renderer.
     val visualizerAnimation = rememberLottieAnimatable()
     val colorLineAnimation = rememberLottieAnimatable()
-    val animation = if (style == DividerStyle.COLOR_LINE) colorLineAnimation else visualizerAnimation
+    val waveAnimation = rememberLottieAnimatable()
     LaunchedEffect(hasTrack) {
         if (!hasTrack) {
             visualizerAnimation.snapTo(progress = 0f)
             colorLineAnimation.snapTo(progress = 0f)
+            waveAnimation.snapTo(progress = 0f)
         }
     }
     when (style) {
         DividerStyle.HIDDEN -> Unit
         DividerStyle.DEFAULT -> Box(modifier.width(1.dp).fillMaxHeight().background(Color(0xffdddddd)))
-        DividerStyle.EQUALIZER, DividerStyle.COLOR_LINE -> {
-            val colorLine = style == DividerStyle.COLOR_LINE
-            val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(
-                if (colorLine) R.raw.divider_color_line else R.raw.divider_equalizer))
+        in animatedDividerStyles -> {
+            val animation = when (style) {
+                DividerStyle.WAVE -> waveAnimation
+                DividerStyle.COLOR_LINE -> colorLineAnimation
+                else -> visualizerAnimation
+            }
+            val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(requireNotNull(style.animationResource)))
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
             DisposableEffect(lifecycle) {
@@ -67,12 +71,13 @@ internal fun PlayerDivider(style: DividerStyle, modifier: Modifier = Modifier, p
                 val scale = minOf(maxWidth.value / 2000f, maxHeight.value / 1236f)
                 // Use a full-height canvas and preserve each asset's own aspect ratio.
                 val length = (1236f * scale).dp
-                val thickness = length * (if (colorLine) 4f / 400f else 40f / 312f)
+                val bounds = composition?.bounds ?: return@BoxWithConstraints
+                val thickness = length * (bounds.height().toFloat() / bounds.width())
                 // Rotate a proportional horizontal canvas; the shell's panes keep their own sizes.
                 Box(Modifier.size(thickness, length), contentAlignment = Alignment.Center) {
                     LottieAnimation(composition, progress = { if (hasTrack) animation.progress else 0f },
                         modifier = Modifier.requiredSize(length, thickness).graphicsLayer { rotationZ = 90f },
-                        dynamicProperties = if (colorLine) null else white, contentScale = ContentScale.Fit)
+                        dynamicProperties = if (style == DividerStyle.EQUALIZER) white else null, contentScale = ContentScale.Fit)
                 }
             }
         }

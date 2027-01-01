@@ -284,7 +284,10 @@ group (or `--asset Color-Line`). Its 400 × 4 canvas, original gradient colors, 
 approximately 29.97 fps/60-frame timing are preserved. The shared renderer rotates
 it 90 degrees clockwise at the pane boundary and uses its own 100:1 aspect ratio.
 Its first frame has zero-width shapes, so it becomes visible as playback animates.
-Animated customization remembers either preset independently of the selected type.
+
+Wave uses `assets/animated-dividers/wave.json`. The same import group copies it unchanged
+to `app/src/main/res/raw/divider_wave.json` (`--asset wave`). The renderer preserves its
+3490 × 1000 aspect ratio, source colors and 30 fps timing.
 
 
 ## Onboarding library scan

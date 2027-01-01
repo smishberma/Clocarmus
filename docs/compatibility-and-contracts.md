@@ -371,13 +371,13 @@ with the applied style. When the new keys are absent, legacy HIDDEN means None a
 legacy DEFAULT means Static > Line; the other static values retain their appearance.
 Fresh preferences select None and remember Line. Reset only activates None and retains
 both preset memories. `animatedDivider` independently remembers EQUALIZER (Vertical
-visualizer) or COLOR_LINE (Color line); absent/invalid values default to Vertical
+visualizer), COLOR_LINE (Color line), or WAVE (Wave); absent/invalid values default to Vertical
 visualizer, preserving the previous single-animation selection. Writes use the existing background persistence and rollback owner.
 
 The shared shell owns each animation's in-memory frame across screen changes.
 Vertical visualizer uses the supplied 24 fps, 52-frame Lottie; Color line uses
 `Color-Line.json` (400 × 4, approximately 29.97 fps, 60 frames), preserving its
-source colors. Both loop at speed 1 while a track is selected, playback is playing,
+source colors. Wave uses the supplied 3490 × 1000 composition at 30 fps in its original colors. All three loop at speed 1 while a track is selected, playback is playing,
 and the Activity is resumed. Pause/stop, backgrounding, and switching away suspend it;
 no selected track displays frame zero (Color line starts with zero-width shapes).
 Returning never starts audio. Each asset rotates 90 degrees clockwise and scales proportionally within the full height of the
