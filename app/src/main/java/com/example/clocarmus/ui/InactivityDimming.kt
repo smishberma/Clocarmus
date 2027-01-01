@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 
-private const val IDLE_MILLIS = 120_000L
+private const val IDLE_MILLIS = 60_000L
 private const val FADE_MILLIS = 1_000L
 private const val DIM_OPACITY = 0.7f
 

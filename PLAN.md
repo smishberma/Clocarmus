@@ -21,10 +21,10 @@ The current project is a minimal Compose shell using package/application ID `com
 Agreed 2026-12-30 · Implemented.
 
 - In Settings → Screen, place **Enable inactivity screen dimming** directly below **Disable buttons fade out in main player**. Default it to off for new and existing installations and persist the choice across restarts. The two preferences operate independently.
-- After two minutes of inactivity, fade a black overlay from transparent to 70% opacity over one second. Cover both panes, including the clock, across music and Podcast Mode, browsers, Settings, the app drawer and in-app popups. Playback continues normally.
+- After one minute of inactivity, fade a black overlay from transparent to 70% opacity over one second. Cover both panes, including the clock, across music and Podcast Mode, browsers, Settings, the app drawer and in-app popups. Playback continues normally.
 - The first touch anywhere during the fade or while dimmed immediately removes the overlay. Consume that entire gesture through release or cancellation so it cannot activate a control, seek, change volume, scroll or dismiss a popup. The next gesture works normally.
-- Restart the full two-minute interval after touch interactions, including wake gestures, swipes and drags. Defer dimming while a touch is held. Physical media-button input restores brightness and restarts the timer while performing its normal action. Clock updates, playback progress and automatic track changes do not reset the timer.
-- Verify that the first tap over Pause restores brightness while playback continues, the second tap pauses, and a drag beginning on a dimmed slider leaves its value intact. Check that dimming returns after another two minutes of inactivity.
+- Restart the full one-minute interval after touch interactions, including wake gestures, swipes and drags. Defer dimming while a touch is held. Physical media-button input restores brightness and restarts the timer while performing its normal action. Clock updates, playback progress and automatic track changes do not reset the timer.
+- Verify that the first tap over Pause restores brightness while playback continues, the second tap pauses, and a drag beginning on a dimmed slider leaves its value intact. Check that dimming returns after another minute of inactivity.
 
 On API 23, live playback passed the two-minute dim and re-dim checks. The
 wake tap preserved playback, the next tap paused, and a wake drag preserved
